@@ -2,49 +2,52 @@
 
 ## Introduction
 
-Most mortgage calculators start with a house price and work backward to a payment. Affordable starts with the monthly payment you want to pay and estimates the maximum house price that fits your budget. It also reports estimated total loan cost, principal, and interest.
+Affordable is a dual-mode mortgage calculator built with Python's standard library. Switch between **Find Home Price** (start from a target monthly housing budget to estimate the maximum home price) and **Find Monthly Payment** (start from a home price to estimate your monthly payment). Both modes show a monthly cost breakdown alongside total loan cost, principal, and interest.
 
 ## About Affordable
 
-Affordable is a Python mortgage affordability calculator built with Python's standard library. It runs a local server on your machine and opens in your web browser with no external packages required. Enter your target monthly housing budget and loan assumptions, then select **Calculate** to see your estimated maximum home price, down payment percentage, total loan cost, principal, and total interest.
+Affordable runs a local server on your machine and opens in your web browser with no external packages required. Choose a mode at the top of the calculator card, enter your target monthly payment or home price along with loan assumptions, and select **Calculate**. The header displays your estimate, monthly breakdown (`P&I`, `Tax`, `Insurance`, `HOA`, `PMI`), complementary down payment summary (percentage in `$` mode or dollar amount in `%` mode), total loan cost, principal, and total interest.
 
 ## Usage
 
 ### Controls
 
-- **Calculator**: Open the home affordability calculator.
+- **Calculator**: Open the mortgage calculator.
 - **Guide**: Open this user guide.
 - **Quit**: Exit the application.
-- **Reset**: Clear all inputs and reset results to `$0`.
-- **Calculate**: Compute maximum house price and loan totals from your inputs.
+- **Find Home Price / Find Monthly Payment**: Switch between reverse affordability mode and standard monthly payment mode while keeping shared loan inputs and your selected down payment unit.
+- **Down Payment `$` / `%` toggle**: Switch between entering a fixed dollar down payment or a percentage of the home price. Each unit keeps its own draft value while you compare options.
+- **Reset**: Clear all inputs, reset results to `$0`, and stay in the active mode and down payment unit.
+- **Calculate**: Compute your home price or monthly payment estimate and loan totals.
 
 ### Allowed Inputs
 
-- **Numeric fields**: Enter digits (`0`-`9`) and an optional decimal point. Leaving a field blank uses its placeholder default value.
+- **Numeric fields**: Enter digits (`0`-`9`) and an optional decimal point. Leaving a field blank uses its placeholder default value. When Down Payment is in `%` mode, enter a value from `0` to `100`.
 
 ### Inputs
 
-Required assumptions (defaults apply when left blank):
+Mode-specific primary input (defaults apply when left blank):
 
-- Desired Monthly Payment (default `$3000`)
-- Down Payment (default `$85000`)
+- **Desired Monthly Payment** in **Find Home Price** mode (default `$3000/mo`)
+- **Home Price** in **Find Monthly Payment** mode (default `$425000`)
+
+Shared loan assumptions (persist when switching modes):
+
+- Down Payment (default `$85000` in `$` mode, or `20%` in `%` mode)
 - Interest Rate (default `6.125%`)
 - Loan Term (`30` or `15` years, default `30`)
-- Property Tax Rate (default `0.74%/yr`)
-- Homeowner's Insurance (default `0.74%/yr`)
-
-Optional inputs:
-
 - Expected HOA fee (default `$350/mo`)
+- Property Tax Rate (default `0.74%/yr`)
 - Private Mortgage Insurance (PMI, default `0.00%`)
+- Homeowner's Insurance (default `0.74%/yr`)
 
 ## Step-by-Step Guide
 
-1. Open Affordable. The **Calculator** view loads by default.
-2. Enter your desired monthly payment. This should represent the maximum monthly amount you want to spend on housing expenses (often kept at or below 28 percent of gross monthly income).
-3. Enter your down payment, interest rate, loan term, HOA fee, property tax rate, PMI rate, and homeowner's insurance rate, or leave fields blank to use defaults.
-4. Select **Calculate**. The header updates with your estimated maximum house price, down payment percentage, total loan cost, principal, and interest.
-5. Select **Reset** to clear all inputs and start over.
+1. Open Affordable. The **Calculator** view loads in **Find Home Price** mode with Down Payment set to `$` by default.
+2. Select **Find Home Price** to estimate maximum home price from a monthly budget, or **Find Monthly Payment** to estimate monthly cost from a home price.
+3. Enter your desired monthly payment or home price along with your down payment (choosing `$` or `%`), interest rate, loan term, HOA fee, property tax rate, PMI rate, and homeowner's insurance rate, or leave fields blank to use defaults.
+4. Select **Calculate**. The header updates with your headline estimate, down payment percentage or dollar amount, monthly cost breakdown, total loan cost, principal, and interest.
+5. Select **Reset** to clear all inputs and start over in the active mode and down payment unit.
 6. Select **Guide** to open this user guide inside the application.
 7. Select **Quit** when you finish.
 
@@ -52,16 +55,18 @@ Optional inputs:
 
 ### What is Affordable?
 
-Affordable estimates how much house you can buy based on a target monthly payment. By combining your monthly budget with down payment, interest rate, loan term, property taxes, homeowner's insurance, HOA fees, and PMI, it estimates:
+Affordable helps you plan a mortgage from either a target monthly budget or a target home price. By combining principal and interest, property taxes, homeowner's insurance, HOA fees, and PMI, it estimates:
 
-- Maximum house price
+- Maximum house price (or estimated monthly payment)
+- Monthly payment breakdown (`P&I`, `Tax`, `Insurance`, `HOA`, `PMI`)
 - Total loan cost (principal plus interest)
 - Loan principal and total interest
 
 ### What information do I need?
 
-- **Desired Monthly Payment**: Maximum monthly housing payment you want to spend.
-- **Down Payment**: Upfront cash payment applied toward the purchase price.
+- **Desired Monthly Payment**: Maximum monthly housing payment you want to spend (**Find Home Price** mode).
+- **Home Price**: Purchase price of the home (**Find Monthly Payment** mode).
+- **Down Payment**: Upfront cash payment applied toward the purchase price, entered as a dollar amount (`$`) or a percentage of the home price (`%`).
 - **Interest Rate**: Annual percentage rate on the mortgage loan.
 - **Loan Term**: Repayment period (`15` or `30` years).
 - **Property Tax Rate**: Annual property tax percentage for the home's location.

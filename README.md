@@ -1,6 +1,6 @@
 # Affordable
 
-Affordable is a mortgage affordability calculator built with Python's standard library. Start from the monthly payment you want to pay, and Affordable estimates the maximum house price that fits your budget along with total loan cost, principal, and interest.
+Affordable is a dual-mode mortgage calculator built with Python's standard library. Estimate either the maximum house price that fits your monthly budget (**Find Home Price**) or the monthly payment for a given house price (**Find Monthly Payment**), along with a monthly cost breakdown, total loan cost, principal, and interest.
 
 ## Requirements
 
@@ -31,8 +31,9 @@ python3 -m unittest discover -s affordable/tests -t affordable
 
 ## Key Features
 
-- **Monthly budget calculation**: Estimate maximum house price from a target monthly payment.
-- **Full monthly cost factors**: Include principal, interest, property taxes, homeowner's insurance, HOA fees, and PMI.
+- **Dual-mode mortgage calculation**: Toggle between **Find Home Price** (reverse affordability from a target monthly payment) and **Find Monthly Payment** (standard payment from a home price) while keeping shared loan inputs.
+- **Flexible down payment units**: Enter your down payment in dollars (`$`) or as a percentage of the home price (`%`) in both modes.
+- **Full monthly cost breakdown**: Include and display principal and interest, property taxes, homeowner's insurance, HOA fees, and PMI.
 - **Built-in user guide**: Read mortgage term explanations and step-by-step instructions inside the app.
 - **Zero external dependencies**: Runs using Python's built-in `http.server`, `webbrowser`, and `unittest` modules.
 
