@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, field
+from decimal import Decimal
+import math
 from pathlib import Path
 import re
 from typing import Mapping
 
-from models.affordability_calculator import AffordabilityCalculator
+from models.affordability_calculator import (
+    CalculatorMode,
+    DownPaymentUnit,
+    LoanAssumptions,
+    MortgageResult,
+    RoundedMonthlyBreakdown,
+    calculate_affordability,
+    calculate_monthly_payment,
+)
 
 NUMERIC_INPUT_PATTERN = re.compile(r"^(?:\d+(?:\.\d*)?|\.\d+)$")
 ALLOWED_LOAN_TERMS: tuple[int, ...] = (30, 15)
@@ -37,6 +47,52 @@ class FormDefaults:
     property_tax: float = 0.74
     pmi: float = 0.0
     house_insurance: float = 0.74
+    home_price: float = 425000.0
+    down_payment_percent: float = 20.0
+
+
+def _coerce_numeric_text(raw: object, key: str, default: str = "") -> str:
+    if raw is None:
+        return default
+    if isinstance(raw, bool):
+        raise ValidationError(f"Invalid value for {key}.")
+    if isinstance(raw, int):
+        try:
+            numeric = float(raw)
+        except OverflowError as exc:
+            raise ValidationError(f"Invalid value for {key}.") from exc
+        if not math.isfinite(numeric):
+            raise ValidationError(f"Invalid value for {key}.")
+        return str(raw)
+    if isinstance(raw, float):
+        if not math.isfinite(raw):
+            raise ValidationError(f"Invalid value for {key}.")
+        if raw == 0.0:
+            return "0"
+        return format(Decimal(str(raw)), "f")
+    if isinstance(raw, str):
+        return raw.strip()
+    raise ValidationError(f"Invalid value for {key}.")
+
+
+def _coerce_mode_text(raw: object) -> str:
+    if raw is None:
+        return CalculatorMode.AFFORDABILITY.value
+    if isinstance(raw, CalculatorMode):
+        return raw.value
+    if isinstance(raw, str):
+        return raw.strip()
+    raise ValidationError("Invalid value for mode.")
+
+
+def _coerce_down_payment_unit_text(raw: object) -> str:
+    if raw is None:
+        return DownPaymentUnit.DOLLARS.value
+    if isinstance(raw, DownPaymentUnit):
+        return raw.value
+    if isinstance(raw, str):
+        return raw.strip()
+    raise ValidationError("Invalid value for down_payment_unit.")
 
 
 @dataclass(frozen=True)
@@ -51,28 +107,32 @@ class FormInputs:
     property_tax: str = ""
     pmi: str = ""
     house_insurance: str = ""
+    mode: str = CalculatorMode.AFFORDABILITY.value
+    home_price: str = ""
+    down_payment_unit: str = DownPaymentUnit.DOLLARS.value
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> FormInputs:
-        def read_text(key: str, default: str = "") -> str:
-            raw = data.get(key, default)
-            if raw is None:
-                return default
-            if isinstance(raw, (int, float)):
-                return str(raw)
-            if isinstance(raw, str):
-                return raw.strip()
-            raise ValidationError(f"Invalid value for {key}.")
-
         return cls(
-            monthly_payment=read_text("monthly_payment"),
-            down_payment=read_text("down_payment"),
-            interest_rate=read_text("interest_rate"),
-            loan_term=read_text("loan_term", "30"),
-            hoa_monthly=read_text("hoa_monthly"),
-            property_tax=read_text("property_tax"),
-            pmi=read_text("pmi"),
-            house_insurance=read_text("house_insurance"),
+            monthly_payment=_coerce_numeric_text(
+                data.get("monthly_payment"), "monthly_payment"
+            ),
+            down_payment=_coerce_numeric_text(data.get("down_payment"), "down_payment"),
+            interest_rate=_coerce_numeric_text(
+                data.get("interest_rate"), "interest_rate"
+            ),
+            loan_term=_coerce_numeric_text(data.get("loan_term"), "loan_term", "30"),
+            hoa_monthly=_coerce_numeric_text(data.get("hoa_monthly"), "hoa_monthly"),
+            property_tax=_coerce_numeric_text(data.get("property_tax"), "property_tax"),
+            pmi=_coerce_numeric_text(data.get("pmi"), "pmi"),
+            house_insurance=_coerce_numeric_text(
+                data.get("house_insurance"), "house_insurance"
+            ),
+            mode=_coerce_mode_text(data.get("mode")),
+            home_price=_coerce_numeric_text(data.get("home_price"), "home_price"),
+            down_payment_unit=_coerce_down_payment_unit_text(
+                data.get("down_payment_unit")
+            ),
         )
 
 
@@ -80,23 +140,48 @@ class FormInputs:
 class CalculationViewModel:
     """Display state returned to any UI view."""
 
-    home_affordability: int = 0
+    mode: CalculatorMode = CalculatorMode.AFFORDABILITY
+    home_price: int = 0
+    monthly_payment: int = 0
+    monthly_breakdown: RoundedMonthlyBreakdown = field(
+        default_factory=RoundedMonthlyBreakdown
+    )
     total_loan_cost: int = 0
     total_principal: int = 0
     total_interest: int = 0
-    down_payment_percent: int | None = None
+    down_payment_percent: int | float | None = None
     pmi_warning: str | None = None
+    down_payment_unit: DownPaymentUnit = DownPaymentUnit.DOLLARS
+    down_payment_amount: int = 0
+
+    @property
+    def home_affordability(self) -> int:
+        return self.home_price
 
     @property
     def down_payment_label(self) -> str:
         if self.down_payment_percent is None:
             return "-"
+        if self.down_payment_unit is DownPaymentUnit.PERCENT:
+            return f"Down Payment: ${self.down_payment_amount:,}"
         return f"Down Payment: {self.down_payment_percent}%"
 
     def to_dict(self) -> dict[str, object]:
-        payload = asdict(self)
-        payload["down_payment_label"] = self.down_payment_label
-        return payload
+        return {
+            "mode": self.mode.value,
+            "home_price": self.home_price,
+            "home_affordability": self.home_affordability,
+            "monthly_payment": self.monthly_payment,
+            "monthly_breakdown": self.monthly_breakdown.to_dict(),
+            "total_loan_cost": self.total_loan_cost,
+            "total_principal": self.total_principal,
+            "total_interest": self.total_interest,
+            "down_payment_percent": self.down_payment_percent,
+            "down_payment_label": self.down_payment_label,
+            "pmi_warning": self.pmi_warning,
+            "down_payment_unit": self.down_payment_unit.value,
+            "down_payment_amount": self.down_payment_amount,
+        }
 
 
 class AffordableController:
@@ -113,68 +198,52 @@ class AffordableController:
         self.current_state = CalculationViewModel()
 
     def calculate(self, inputs: FormInputs) -> CalculationViewModel:
-        monthly_payment = self._parse_number(
-            inputs.monthly_payment, self.defaults.monthly_payment, "Desired Monthly Payment"
-        )
-        down_payment = self._parse_number(
-            inputs.down_payment, self.defaults.down_payment, "Down Payment"
-        )
-        interest_rate = self._parse_number(
-            inputs.interest_rate, self.defaults.interest_rate, "Interest Rate"
-        )
-        loan_term = self._parse_loan_term(inputs.loan_term)
-        hoa_monthly = self._parse_number(
-            inputs.hoa_monthly, self.defaults.hoa_monthly, "Expected HOA"
-        )
-        property_tax = self._parse_number(
-            inputs.property_tax, self.defaults.property_tax, "Property Tax Rate"
-        )
-        house_insurance = self._parse_number(
-            inputs.house_insurance, self.defaults.house_insurance, "Homeowner's Insurance"
-        )
-        pmi = self._parse_number(
-            inputs.pmi, self.defaults.pmi, "Private Mortgage Insurance"
-        )
+        mode = self.parse_mode(inputs.mode)
+        assumptions = self._parse_shared_assumptions(inputs)
+        result = self._run_calculation(mode, inputs, assumptions)
 
-        calculator = AffordabilityCalculator()
-        result = calculator.process_affordability(
-            monthly_payment=monthly_payment,
-            down_payment=down_payment,
-            interest_rate=interest_rate,
-            loan_term=float(loan_term),
-            hoa_monthly=hoa_monthly,
-            property_tax=property_tax,
-            house_insurance=house_insurance,
-            pmi=pmi,
+        down_payment_percent = self._compute_down_payment_percent(
+            assumptions, result.home_price
         )
-
-        if result.max_home_price > 0:
-            down_payment_percent = round(down_payment / result.max_home_price * 100)
-        else:
-            down_payment_percent = 0
-
-        pmi_warning: str | None = None
-        if (
-            down_payment_percent < RECOMMENDED_DOWN_PAYMENT_PERCENT
-            and pmi <= 0
-            and not self.is_pmi_warned
-        ):
-            pmi_warning = PMI_WARNING_MESSAGE
-            self.is_pmi_warned = True
+        pmi_warning = self._evaluate_pmi_warning(
+            down_payment_percent=down_payment_percent,
+            pmi=assumptions.pmi,
+            result=result,
+        )
 
         self.current_state = CalculationViewModel(
-            home_affordability=result.max_home_price,
+            mode=mode,
+            home_price=result.home_price,
+            monthly_payment=result.monthly_payment,
+            monthly_breakdown=result.monthly_breakdown,
             total_loan_cost=result.total_loan_cost,
             total_principal=result.total_loan_principal,
             total_interest=result.total_loan_interest,
             down_payment_percent=down_payment_percent,
             pmi_warning=pmi_warning,
+            down_payment_unit=assumptions.down_payment_unit,
+            down_payment_amount=result.down_payment_amount,
         )
         return self.current_state
 
-    def reset(self) -> CalculationViewModel:
+    def reset(
+        self,
+        mode: str | CalculatorMode | None = None,
+        down_payment_unit: str | DownPaymentUnit | None = None,
+    ) -> CalculationViewModel:
+        target_mode = (
+            self.current_state.mode if mode is None else self.parse_mode(mode)
+        )
+        target_unit = (
+            self.current_state.down_payment_unit
+            if down_payment_unit is None
+            else self.parse_down_payment_unit(down_payment_unit)
+        )
         self.is_pmi_warned = False
-        self.current_state = CalculationViewModel()
+        self.current_state = CalculationViewModel(
+            mode=target_mode,
+            down_payment_unit=target_unit,
+        )
         return self.current_state
 
     def load_guide(self) -> str:
@@ -184,13 +253,127 @@ class AffordableController:
             return MISSING_GUIDE_MESSAGE
 
     @staticmethod
+    def parse_mode(raw: object) -> CalculatorMode:
+        if isinstance(raw, CalculatorMode):
+            return raw
+        if isinstance(raw, str):
+            try:
+                return CalculatorMode(raw.strip())
+            except ValueError:
+                pass
+        raise ValidationError("Mode must be 'affordability' or 'payment'.")
+
+    @staticmethod
+    def parse_down_payment_unit(raw: object) -> DownPaymentUnit:
+        if isinstance(raw, DownPaymentUnit):
+            return raw
+        if isinstance(raw, str):
+            try:
+                return DownPaymentUnit(raw.strip())
+            except ValueError:
+                pass
+        raise ValidationError("Down payment unit must be 'dollars' or 'percent'.")
+
+    def _parse_shared_assumptions(self, inputs: FormInputs) -> LoanAssumptions:
+        down_payment_unit = self.parse_down_payment_unit(inputs.down_payment_unit)
+        down_payment_default = (
+            self.defaults.down_payment_percent
+            if down_payment_unit is DownPaymentUnit.PERCENT
+            else self.defaults.down_payment
+        )
+        return LoanAssumptions(
+            down_payment=self._parse_number(
+                inputs.down_payment, down_payment_default, "Down Payment"
+            ),
+            interest_rate=self._parse_number(
+                inputs.interest_rate, self.defaults.interest_rate, "Interest Rate"
+            ),
+            loan_term=float(self._parse_loan_term(inputs.loan_term)),
+            hoa_monthly=self._parse_number(
+                inputs.hoa_monthly, self.defaults.hoa_monthly, "Expected HOA"
+            ),
+            property_tax=self._parse_number(
+                inputs.property_tax, self.defaults.property_tax, "Property Tax Rate"
+            ),
+            house_insurance=self._parse_number(
+                inputs.house_insurance,
+                self.defaults.house_insurance,
+                "Homeowner's Insurance",
+            ),
+            pmi=self._parse_number(
+                inputs.pmi, self.defaults.pmi, "Private Mortgage Insurance"
+            ),
+            down_payment_unit=down_payment_unit,
+        )
+
+    def _run_calculation(
+        self,
+        mode: CalculatorMode,
+        inputs: FormInputs,
+        assumptions: LoanAssumptions,
+    ) -> MortgageResult:
+        try:
+            if mode is CalculatorMode.PAYMENT:
+                home_price = self._parse_number(
+                    inputs.home_price, self.defaults.home_price, "Home Price"
+                )
+                return calculate_monthly_payment(home_price, assumptions)
+
+            monthly_payment = self._parse_number(
+                inputs.monthly_payment,
+                self.defaults.monthly_payment,
+                "Desired Monthly Payment",
+            )
+            return calculate_affordability(monthly_payment, assumptions)
+        except ValidationError:
+            raise
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+
+    @staticmethod
+    def _compute_down_payment_percent(
+        assumptions: LoanAssumptions,
+        home_price: int,
+    ) -> int | float | None:
+        if home_price == 0:
+            return None
+        if assumptions.down_payment_unit is DownPaymentUnit.PERCENT:
+            pct = assumptions.down_payment
+            return int(pct) if pct.is_integer() else pct
+        if assumptions.down_payment >= home_price:
+            return 100
+        return min(100, round(assumptions.down_payment / home_price * 100))
+
+    def _evaluate_pmi_warning(
+        self,
+        down_payment_percent: int | float | None,
+        pmi: float,
+        result: MortgageResult,
+    ) -> str | None:
+        if (
+            result.home_price <= 0
+            or result.total_loan_principal <= 0
+            or down_payment_percent is None
+            or down_payment_percent >= RECOMMENDED_DOWN_PAYMENT_PERCENT
+            or pmi > 0
+            or self.is_pmi_warned
+        ):
+            return None
+
+        self.is_pmi_warned = True
+        return PMI_WARNING_MESSAGE
+
+    @staticmethod
     def _parse_number(raw: str, default: float, label: str) -> float:
         text = raw.strip()
         if not text:
             return default
         if not NUMERIC_INPUT_PATTERN.match(text):
             raise ValidationError(f"{label} must be a non-negative number.")
-        return float(text)
+        value = float(text)
+        if not math.isfinite(value):
+            raise ValidationError(f"{label} must be a finite non-negative number.")
+        return value
 
     @staticmethod
     def _parse_loan_term(raw: str) -> int:
