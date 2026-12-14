@@ -110,10 +110,16 @@ class AffordableWebApp:
                 if "down_payment_unit" in raw
                 else None
             )
+            target_loan_type = (
+                self.controller.parse_loan_type(raw["loan_type"])
+                if "loan_type" in raw
+                else None
+            )
             with self._lock:
                 state = self.controller.reset(
                     mode=target_mode,
                     down_payment_unit=target_unit,
+                    loan_type=target_loan_type,
                 ).to_dict()
         except ValidationError as exc:
             return self._json_response(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
@@ -396,16 +402,18 @@ def _build_html_document(
     }}
     .summary-top {{
       display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      justify-content: center;
-      gap: 12px 32px;
-      margin-bottom: 14px;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      margin-bottom: 12px;
+      text-align: center;
     }}
     .max-price-group {{
       display: flex;
+      flex-wrap: wrap;
       align-items: baseline;
-      gap: 14px;
+      justify-content: center;
+      gap: 6px 12px;
     }}
     .max-price-label {{
       font-weight: 600;
@@ -420,7 +428,7 @@ def _build_html_document(
     .down-payment-note {{
       font-style: italic;
       color: var(--muted);
-      min-width: 150px;
+      font-size: 0.92rem;
       text-align: center;
       font-variant-numeric: tabular-nums;
     }}
@@ -474,7 +482,10 @@ def _build_html_document(
       margin-bottom: 22px;
     }}
     .mode-toggle {{
-      display: inline-flex;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      width: 100%;
+      max-width: 440px;
       background: #f4f4ef;
       border: 1px solid var(--border);
       border-radius: 8px;
@@ -485,9 +496,10 @@ def _build_html_document(
       appearance: none;
       border: none;
       border-radius: 6px;
-      padding: 7px 16px;
+      padding: 7px 14px;
       font-size: 0.92rem;
       font-weight: 600;
+      text-align: center;
       color: var(--muted);
       background: transparent;
       cursor: pointer;
@@ -506,12 +518,14 @@ def _build_html_document(
     }}
     .form-grid {{
       display: grid;
-      grid-template-columns: minmax(180px, 240px) 170px 68px;
+      grid-template-columns: minmax(150px, 212px) minmax(176px, 208px) 68px;
       align-items: center;
       justify-content: center;
-      gap: 16px 14px;
+      gap: 14px;
     }}
-    .form-grid label {{
+    .form-grid label,
+    .form-grid .form-label {{
+      grid-column: 1;
       text-align: right;
       font-weight: 500;
     }}
@@ -528,17 +542,32 @@ def _build_html_document(
       color: var(--text);
       font-variant-numeric: tabular-nums;
     }}
+    .form-grid select {{
+      text-align-last: right;
+    }}
     .form-grid input:focus,
     .form-grid select:focus {{
       outline: 2px solid rgba(177, 65, 56, 0.25);
       border-color: var(--accent);
     }}
+    .form-grid input:disabled {{
+      background: #f4f4ef;
+      color: var(--muted);
+      cursor: not-allowed;
+    }}
+    .field-disabled {{
+      color: var(--muted);
+    }}
     .unit {{
       color: var(--muted);
       font-size: 0.92rem;
     }}
+    #pmiUnit {{
+      white-space: nowrap;
+    }}
     .unit-toggle {{
-      display: inline-flex;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       align-items: stretch;
       width: 100%;
       height: 36px;
@@ -550,7 +579,6 @@ def _build_html_document(
     }}
     .unit-option {{
       appearance: none;
-      flex: 1;
       min-width: 0;
       border: none;
       border-radius: 4px;
@@ -562,6 +590,11 @@ def _build_html_document(
       background: transparent;
       cursor: pointer;
       transition: color 0.15s ease, background-color 0.15s ease;
+    }}
+    .loan-type-option {{
+      padding: 0 8px;
+      font-size: 0.86rem;
+      white-space: nowrap;
     }}
     .unit-option:hover {{
       color: var(--text);
@@ -577,15 +610,17 @@ def _build_html_document(
     .divider {{
       border: 0;
       border-top: 1px solid var(--border);
-      margin: 24px 0 20px;
+      max-width: 516px;
+      margin: 24px auto 20px;
     }}
     .actions {{
-      display: flex;
+      display: grid;
+      grid-template-columns: repeat(2, 136px);
       justify-content: center;
       gap: 14px;
     }}
     .btn {{
-      min-width: 112px;
+      width: 100%;
       height: 38px;
       padding: 0 18px;
       border-radius: 6px;
@@ -607,13 +642,88 @@ def _build_html_document(
       border-color: var(--accent-dark);
     }}
     .error-banner {{
-      margin-bottom: 18px;
+      max-width: 516px;
+      margin: 0 auto 18px;
       padding: 10px 14px;
       border-radius: 6px;
       background: #fef2f2;
       border: 1px solid #fecaca;
       color: #991b1b;
       font-size: 0.92rem;
+    }}
+    .notice-banner {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 14px;
+      flex-wrap: wrap;
+      max-width: 516px;
+      margin: 0 auto 18px;
+      padding: 10px 12px 10px 14px;
+      border-radius: 6px;
+      background: #fffbeb;
+      border: 1px solid #f5d08a;
+      border-left: 3px solid #b45309;
+      color: #78350f;
+      font-size: 0.9rem;
+    }}
+    .notice-body {{
+      flex: 1 1 240px;
+      min-width: 0;
+    }}
+    .notice-title {{
+      color: #92400e;
+    }}
+    .notice-actions {{
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }}
+    .notice-action {{
+      padding: 5px 10px;
+      border-radius: 5px;
+      border: 1px solid #d97706;
+      background: #ffffff;
+      color: #92400e;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }}
+    .notice-action:hover {{
+      background: #fef3c7;
+    }}
+    .notice-dismiss {{
+      min-width: 28px;
+      height: 28px;
+      padding: 0;
+      border: none;
+      border-radius: 4px;
+      background: transparent;
+      color: #78350f;
+      font-size: 1.1rem;
+      line-height: 1;
+      cursor: pointer;
+    }}
+    .notice-dismiss:hover {{
+      background: rgba(180, 83, 9, 0.12);
+    }}
+    .notice-action:focus-visible,
+    .notice-dismiss:focus-visible {{
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }}
+    .sr-only {{
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
     }}
     .guide-card {{
       background: var(--surface-bg);
@@ -636,24 +746,6 @@ def _build_html_document(
       font-size: 0.9em;
     }}
     .guide-card a {{ color: var(--blue); }}
-    dialog {{
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 22px 26px;
-      max-width: 420px;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
-    }}
-    dialog::backdrop {{ background: rgba(0, 0, 0, 0.35); }}
-    .dialog-title {{
-      margin: 0 0 10px;
-      font-size: 1.1rem;
-      color: var(--accent);
-    }}
-    .dialog-actions {{
-      margin-top: 18px;
-      display: flex;
-      justify-content: flex-end;
-    }}
     .closed-screen {{
       max-width: 480px;
       margin: 80px auto;
@@ -686,16 +778,26 @@ def _build_html_document(
       .content {{ padding: 18px 14px 28px; }}
       .form-card {{ padding: 20px 16px; }}
       .guide-card {{ padding: 20px 18px; }}
-      .mode-toggle {{ width: 100%; max-width: 380px; }}
-      .mode-tab {{ flex: 1; text-align: center; }}
+      .mode-toggle {{ max-width: 380px; }}
       .form-grid {{ grid-template-columns: 1fr 124px 68px; gap: 12px 10px; }}
-      .form-grid label {{ text-align: left; font-size: 0.92rem; }}
+      .loan-type-toggle {{ grid-column: 2 / -1; }}
+      .form-grid label,
+      .form-grid .form-label {{ text-align: left; font-size: 0.92rem; }}
+      .actions {{ grid-template-columns: repeat(2, minmax(0, 136px)); }}
     }}
     @media (max-width: 440px) {{
       .mode-tab {{
         padding: 8px 10px;
         font-size: 0.84rem;
         white-space: normal;
+      }}
+      .loan-type-toggle {{
+        display: inline-flex;
+      }}
+      .loan-type-option {{
+        flex: 1 0 auto;
+        padding: 0 8px;
+        font-size: 0.84rem;
       }}
       .form-grid {{ grid-template-columns: 1fr 104px 64px; }}
     }}
@@ -767,6 +869,21 @@ def _build_html_document(
               </div>
             </div>
             <div id="errorBanner" class="error-banner hidden" role="alert"></div>
+            <div id="pmiNotice" class="notice-banner hidden" role="region"
+                 aria-label="PMI notice">
+              <div class="notice-body">
+                <strong class="notice-title">PMI Notice:</strong>
+                <span id="pmiNoticeMessage"></span>
+              </div>
+              <div class="notice-actions">
+                <button id="pmiNoticeUseVaBtn" type="button"
+                        class="notice-action">Use VA Loan</button>
+                <button id="pmiNoticeDismissBtn" type="button" class="notice-dismiss"
+                        aria-label="Dismiss PMI notice">&times;</button>
+              </div>
+            </div>
+            <div id="pmiNoticeAnnouncer" class="sr-only" role="status"
+                 aria-live="polite" aria-atomic="true"></div>
             <div id="calculatorFormFields" class="form-grid" role="tabpanel"
                  aria-labelledby="affordabilityModeTab">
               <label id="monthlyPaymentLabel" for="monthlyPayment">Desired Monthly Payment:</label>
@@ -779,6 +896,17 @@ def _build_html_document(
                      placeholder="{home_price_placeholder}" autocomplete="off"
                      class="hidden" disabled>
               <span id="homePriceUnit" class="unit hidden">$</span>
+
+              <span id="loanTypeLabel" class="form-label">Loan Type:</span>
+              <div id="loanTypeSwitch" class="unit-toggle loan-type-toggle" role="radiogroup"
+                   aria-labelledby="loanTypeLabel">
+                <button id="loanTypeConventionalBtn" type="button" role="radio"
+                        class="unit-option loan-type-option active" data-loan-type="conventional"
+                        aria-checked="true" tabindex="0">Conventional</button>
+                <button id="loanTypeVaBtn" type="button" role="radio"
+                        class="unit-option loan-type-option" data-loan-type="va"
+                        aria-checked="false" tabindex="-1">VA</button>
+              </div>
 
               <label for="downPayment">Down Payment:</label>
               <input id="downPayment" name="down_payment" type="text" inputmode="decimal"
@@ -814,10 +942,10 @@ def _build_html_document(
                      maxlength="6" placeholder="{tax_placeholder}" autocomplete="off">
               <span class="unit">%/yr</span>
 
-              <label for="pmi">Private Mortgage Insurance:</label>
+              <label id="pmiLabel" for="pmi">Private Mortgage Insurance:</label>
               <input id="pmi" name="pmi" type="text" inputmode="decimal"
                      maxlength="6" placeholder="{pmi_placeholder}" autocomplete="off">
-              <span class="unit">%</span>
+              <span id="pmiUnit" class="unit">%</span>
 
               <label for="houseInsurance">Homeowner's Insurance:</label>
               <input id="houseInsurance" name="house_insurance" type="text" inputmode="decimal"
@@ -848,27 +976,21 @@ def _build_html_document(
     <p>The local Python server has shut down. You can close this browser tab.</p>
   </div>
 
-  <dialog id="pmiDialog">
-    <h3 class="dialog-title">PMI Notice</h3>
-    <p id="pmiDialogMessage"></p>
-    <div class="dialog-actions">
-      <button id="pmiDialogClose" type="button" class="btn btn-primary">OK</button>
-    </div>
-  </dialog>
-
   <script>
     const form = document.getElementById("calculatorForm");
     const formFields = document.getElementById("calculatorFormFields");
     const errorBanner = document.getElementById("errorBanner");
+    const pmiNotice = document.getElementById("pmiNotice");
+    const pmiNoticeMessage = document.getElementById("pmiNoticeMessage");
+    const pmiNoticeAnnouncer = document.getElementById("pmiNoticeAnnouncer");
+    const pmiNoticeUseVaBtn = document.getElementById("pmiNoticeUseVaBtn");
+    const pmiNoticeDismissBtn = document.getElementById("pmiNoticeDismissBtn");
     const calculatorPage = document.getElementById("calculatorPage");
     const guidePage = document.getElementById("guidePage");
     const calculatorNavButton = document.getElementById("calculatorNavButton");
     const guideNavButton = document.getElementById("guideNavButton");
     const quitButton = document.getElementById("quitButton");
     const resetButton = document.getElementById("resetButton");
-    const pmiDialog = document.getElementById("pmiDialog");
-    const pmiDialogMessage = document.getElementById("pmiDialogMessage");
-    const pmiDialogClose = document.getElementById("pmiDialogClose");
     const heroLabel = document.getElementById("heroLabel");
     const heroValue = document.getElementById("heroValue");
     const monthlyBreakdown = document.getElementById("monthlyBreakdown");
@@ -876,12 +998,17 @@ def _build_html_document(
     const modeTabs = Array.from(modeSwitch.querySelectorAll('[role="tab"]'));
     const monthlyPaymentInput = document.getElementById("monthlyPayment");
     const homePriceInput = document.getElementById("homePrice");
+    const loanTypeSwitch = document.getElementById("loanTypeSwitch");
+    const loanTypeRadios = Array.from(loanTypeSwitch.querySelectorAll('[role="radio"]'));
     const downPaymentInput = document.getElementById("downPayment");
     const downPaymentUnitSwitch = document.getElementById("downPaymentUnitSwitch");
     const downPaymentUnitRadios = Array.from(
       downPaymentUnitSwitch.querySelectorAll('[role="radio"]')
     );
     const loanTermSelect = document.getElementById("loanTerm");
+    const pmiLabel = document.getElementById("pmiLabel");
+    const pmiInput = document.getElementById("pmi");
+    const pmiUnit = document.getElementById("pmiUnit");
     const affordabilityRow = [
       document.getElementById("monthlyPaymentLabel"),
       monthlyPaymentInput,
@@ -896,13 +1023,17 @@ def _build_html_document(
     const numericInputs = Array.from(form.querySelectorAll('input[type="text"]'));
     const validPartialNumber = /^\\d*(\\.\\d*)?$/;
     const DEFAULT_LOAN_TERM = "{default_term}";
+    const DEFAULT_PMI_PLACEHOLDER = "{pmi_placeholder}";
     const DOWN_PAYMENT_PLACEHOLDERS = {{
       dollars: "{down_payment_placeholder}",
       percent: "{down_payment_percent_placeholder}",
     }};
     let activeMode = "affordability";
     let activeDownPaymentUnit = "dollars";
+    let activeLoanType = "conventional";
     const downPaymentDrafts = {{ dollars: "", percent: "" }};
+    let conventionalPmiDraft = "";
+    let pmiNoticeDismissed = false;
 
     function formatCurrency(value) {{
       return "$" + Number(value).toLocaleString("en-US");
@@ -914,12 +1045,31 @@ def _build_html_document(
         : formatCurrency(amount);
     }}
 
+    function showPmiNotice(message) {{
+      if (!message) {{
+        pmiNoticeMessage.textContent = "";
+        pmiNoticeAnnouncer.textContent = "";
+        pmiNotice.classList.add("hidden");
+        return;
+      }}
+      if (
+        !pmiNotice.classList.contains("hidden") &&
+        pmiNoticeMessage.textContent === message
+      ) {{
+        return;
+      }}
+      pmiNoticeMessage.textContent = message;
+      pmiNotice.classList.remove("hidden");
+      pmiNoticeAnnouncer.textContent = message;
+    }}
+
     function showError(message) {{
       if (!message) {{
         errorBanner.textContent = "";
         errorBanner.classList.add("hidden");
         return;
       }}
+      showPmiNotice("");
       errorBanner.textContent = message;
       errorBanner.classList.remove("hidden");
     }}
@@ -979,6 +1129,8 @@ def _build_html_document(
       }}
       applyModeUi(mode);
       showError("");
+      showPmiNotice("");
+      pmiNoticeDismissed = false;
       clearSummary();
       if (shouldFocus) {{
         const targetTab = modeTabs.find((tab) => tab.dataset.mode === activeMode);
@@ -1022,6 +1174,60 @@ def _build_html_document(
       }}
     }}
 
+    function applyLoanTypeUi(loanType) {{
+      activeLoanType = loanType === "va" ? "va" : "conventional";
+      const isVa = activeLoanType === "va";
+      loanTypeRadios.forEach((radio) => {{
+        const selected = radio.dataset.loanType === activeLoanType;
+        radio.classList.toggle("active", selected);
+        radio.setAttribute("aria-checked", selected ? "true" : "false");
+        radio.tabIndex = selected ? 0 : -1;
+      }});
+      pmiInput.disabled = isVa;
+      pmiInput.placeholder = isVa ? "N/A" : DEFAULT_PMI_PLACEHOLDER;
+      pmiUnit.textContent = isVa ? "No PMI" : "%";
+      pmiLabel.classList.toggle("field-disabled", isVa);
+      pmiUnit.classList.toggle("field-disabled", isVa);
+    }}
+
+    function syncLoanTypeUi(loanType) {{
+      const normalized = loanType === "va" ? "va" : "conventional";
+      if (normalized === activeLoanType) {{
+        return;
+      }}
+      if (normalized === "va") {{
+        conventionalPmiDraft = pmiInput.value;
+        pmiInput.value = "";
+        pmiInput.dataset.lastValid = "";
+        applyLoanTypeUi("va");
+      }} else {{
+        applyLoanTypeUi("conventional");
+        pmiInput.value = conventionalPmiDraft;
+        pmiInput.dataset.lastValid = conventionalPmiDraft;
+      }}
+    }}
+
+    function switchLoanType(loanType, shouldFocus) {{
+      if (loanType !== "conventional" && loanType !== "va") {{
+        return;
+      }}
+      if (loanType === activeLoanType) {{
+        return;
+      }}
+      syncLoanTypeUi(loanType);
+      showError("");
+      showPmiNotice("");
+      pmiNoticeDismissed = false;
+      if (shouldFocus) {{
+        const targetRadio = loanTypeRadios.find(
+          (radio) => radio.dataset.loanType === activeLoanType
+        );
+        if (targetRadio) {{
+          targetRadio.focus();
+        }}
+      }}
+    }}
+
     function renderState(state) {{
       const mode = state.mode === "payment" ? "payment" : "affordability";
       if (mode !== activeMode) {{
@@ -1032,6 +1238,12 @@ def _build_html_document(
         state.down_payment_unit !== activeDownPaymentUnit
       ) {{
         applyDownPaymentUnitUi(state.down_payment_unit);
+      }}
+      if (
+        (state.loan_type === "conventional" || state.loan_type === "va") &&
+        state.loan_type !== activeLoanType
+      ) {{
+        syncLoanTypeUi(state.loan_type);
       }}
       heroLabel.textContent =
         mode === "payment"
@@ -1058,10 +1270,12 @@ def _build_html_document(
       }}
 
       if (state.pmi_warning) {{
-        pmiDialogMessage.textContent = state.pmi_warning;
-        if (typeof pmiDialog.showModal === "function") {{
-          pmiDialog.showModal();
+        if (!pmiNoticeDismissed) {{
+          showPmiNotice(state.pmi_warning);
         }}
+      }} else {{
+        pmiNoticeDismissed = false;
+        showPmiNotice("");
       }}
     }}
 
@@ -1113,6 +1327,31 @@ def _build_html_document(
       }}
     }});
 
+    loanTypeRadios.forEach((radio) => {{
+      radio.addEventListener("click", () => switchLoanType(radio.dataset.loanType, false));
+    }});
+
+    loanTypeSwitch.addEventListener("keydown", (event) => {{
+      const currentIndex = loanTypeRadios.findIndex(
+        (radio) => radio.dataset.loanType === activeLoanType
+      );
+      let nextIndex = -1;
+      if (event.key === "ArrowRight" || event.key === "ArrowDown") {{
+        nextIndex = (currentIndex + 1) % loanTypeRadios.length;
+      }} else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {{
+        nextIndex =
+          (currentIndex - 1 + loanTypeRadios.length) % loanTypeRadios.length;
+      }} else if (event.key === "Home") {{
+        nextIndex = 0;
+      }} else if (event.key === "End") {{
+        nextIndex = loanTypeRadios.length - 1;
+      }}
+      if (nextIndex !== -1) {{
+        event.preventDefault();
+        switchLoanType(loanTypeRadios[nextIndex].dataset.loanType, true);
+      }}
+    }});
+
     numericInputs.forEach((input) => {{
       input.dataset.lastValid = "";
       input.addEventListener("input", () => {{
@@ -1142,7 +1381,20 @@ def _build_html_document(
       calculatorNavButton.removeAttribute("aria-current");
     }});
 
-    pmiDialogClose.addEventListener("click", () => pmiDialog.close());
+    pmiNoticeUseVaBtn.addEventListener("click", () => {{
+      switchLoanType("va", true);
+    }});
+
+    pmiNoticeDismissBtn.addEventListener("click", () => {{
+      const hadFocus = pmiNotice.contains(document.activeElement);
+      pmiNoticeDismissed = true;
+      showPmiNotice("");
+      if (hadFocus) {{
+        const targetInput =
+          activeMode === "payment" ? homePriceInput : monthlyPaymentInput;
+        targetInput.focus();
+      }}
+    }});
 
     form.addEventListener("submit", async (event) => {{
       event.preventDefault();
@@ -1150,6 +1402,7 @@ def _build_html_document(
       const payload = Object.fromEntries(new FormData(form).entries());
       payload.mode = activeMode;
       payload.down_payment_unit = activeDownPaymentUnit;
+      payload.loan_type = activeLoanType;
       try {{
         const response = await fetch("/api/calculate", {{
           method: "POST",
@@ -1169,16 +1422,20 @@ def _build_html_document(
 
     resetButton.addEventListener("click", async () => {{
       showError("");
+      showPmiNotice("");
+      pmiNoticeDismissed = false;
       form.reset();
       loanTermSelect.value = DEFAULT_LOAN_TERM;
       downPaymentDrafts.dollars = "";
       downPaymentDrafts.percent = "";
+      conventionalPmiDraft = "";
       numericInputs.forEach((input) => {{
         input.value = "";
         input.dataset.lastValid = "";
       }});
       applyModeUi(activeMode);
       applyDownPaymentUnitUi(activeDownPaymentUnit);
+      applyLoanTypeUi(activeLoanType);
       try {{
         const response = await fetch("/api/reset", {{
           method: "POST",
@@ -1186,6 +1443,7 @@ def _build_html_document(
           body: JSON.stringify({{
             mode: activeMode,
             down_payment_unit: activeDownPaymentUnit,
+            loan_type: activeLoanType,
           }}),
         }});
         if (response.ok) {{

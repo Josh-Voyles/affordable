@@ -37,6 +37,20 @@ class DownPaymentUnit(str, Enum):
         return self.value
 
 
+class LoanType(str, Enum):
+    """Supported mortgage loan programs."""
+
+    CONVENTIONAL = "conventional"
+    VA = "va"
+
+    def __str__(self) -> str:
+        return self.value
+
+    @property
+    def allows_pmi(self) -> bool:
+        return self is LoanType.CONVENTIONAL
+
+
 @dataclass(frozen=True)
 class LoanAssumptions:
     """Shared loan and carrying-cost assumptions for mortgage calculations."""
@@ -49,6 +63,7 @@ class LoanAssumptions:
     house_insurance: float = 0.0
     pmi: float = 0.0
     down_payment_unit: DownPaymentUnit = DownPaymentUnit.DOLLARS
+    loan_type: LoanType = LoanType.CONVENTIONAL
 
 
 @dataclass(frozen=True)
@@ -142,6 +157,8 @@ def _validate_non_negative(value: float, name: str) -> float:
 def _validate_assumptions(assumptions: LoanAssumptions) -> LoanAssumptions:
     if not isinstance(assumptions.down_payment_unit, DownPaymentUnit):
         raise ValueError("down_payment_unit must be a DownPaymentUnit")
+    if not isinstance(assumptions.loan_type, LoanType):
+        raise ValueError("loan_type must be a LoanType")
     down_payment = _validate_non_negative(assumptions.down_payment, "down_payment")
     if (
         assumptions.down_payment_unit is DownPaymentUnit.PERCENT
@@ -161,6 +178,7 @@ def _validate_assumptions(assumptions: LoanAssumptions) -> LoanAssumptions:
         assumptions.house_insurance, "house_insurance"
     )
     pmi = _validate_non_negative(assumptions.pmi, "pmi")
+    effective_pmi = pmi if assumptions.loan_type.allows_pmi else 0.0
     return LoanAssumptions(
         down_payment=down_payment,
         interest_rate=interest_rate,
@@ -168,8 +186,9 @@ def _validate_assumptions(assumptions: LoanAssumptions) -> LoanAssumptions:
         hoa_monthly=hoa_monthly,
         property_tax=property_tax,
         house_insurance=house_insurance,
-        pmi=pmi,
+        pmi=effective_pmi,
         down_payment_unit=assumptions.down_payment_unit,
+        loan_type=assumptions.loan_type,
     )
 
 

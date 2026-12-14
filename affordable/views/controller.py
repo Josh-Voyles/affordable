@@ -13,6 +13,7 @@ from models.affordability_calculator import (
     CalculatorMode,
     DownPaymentUnit,
     LoanAssumptions,
+    LoanType,
     MortgageResult,
     RoundedMonthlyBreakdown,
     calculate_affordability,
@@ -23,7 +24,8 @@ NUMERIC_INPUT_PATTERN = re.compile(r"^(?:\d+(?:\.\d*)?|\.\d+)$")
 ALLOWED_LOAN_TERMS: tuple[int, ...] = (30, 15)
 RECOMMENDED_DOWN_PAYMENT_PERCENT = 20
 PMI_WARNING_MESSAGE = (
-    "Private Mortgage Insurance is typically required with down payments less than 20 percent."
+    "Private Mortgage Insurance is typically required for conventional loans "
+    "with down payments less than 20%."
 )
 MISSING_GUIDE_MESSAGE = (
     "File Not Found: Please open an issue -> https://github.com/Josh-Voyles/affordable/issues"
@@ -95,6 +97,16 @@ def _coerce_down_payment_unit_text(raw: object) -> str:
     raise ValidationError("Invalid value for down_payment_unit.")
 
 
+def _coerce_loan_type_text(raw: object) -> str:
+    if raw is None:
+        return LoanType.CONVENTIONAL.value
+    if isinstance(raw, LoanType):
+        return raw.value
+    if isinstance(raw, str):
+        return raw.strip()
+    raise ValidationError("Invalid value for loan_type.")
+
+
 @dataclass(frozen=True)
 class FormInputs:
     """Raw string inputs collected from a UI form."""
@@ -110,6 +122,7 @@ class FormInputs:
     mode: str = CalculatorMode.AFFORDABILITY.value
     home_price: str = ""
     down_payment_unit: str = DownPaymentUnit.DOLLARS.value
+    loan_type: str = LoanType.CONVENTIONAL.value
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> FormInputs:
@@ -133,6 +146,7 @@ class FormInputs:
             down_payment_unit=_coerce_down_payment_unit_text(
                 data.get("down_payment_unit")
             ),
+            loan_type=_coerce_loan_type_text(data.get("loan_type")),
         )
 
 
@@ -153,6 +167,7 @@ class CalculationViewModel:
     pmi_warning: str | None = None
     down_payment_unit: DownPaymentUnit = DownPaymentUnit.DOLLARS
     down_payment_amount: int = 0
+    loan_type: LoanType = LoanType.CONVENTIONAL
 
     @property
     def home_affordability(self) -> int:
@@ -181,6 +196,7 @@ class CalculationViewModel:
             "pmi_warning": self.pmi_warning,
             "down_payment_unit": self.down_payment_unit.value,
             "down_payment_amount": self.down_payment_amount,
+            "loan_type": self.loan_type.value,
         }
 
 
@@ -194,7 +210,6 @@ class AffordableController:
     ) -> None:
         self.guide_path = guide_path
         self.defaults = defaults or FormDefaults()
-        self.is_pmi_warned = False
         self.current_state = CalculationViewModel()
 
     def calculate(self, inputs: FormInputs) -> CalculationViewModel:
@@ -206,6 +221,7 @@ class AffordableController:
             assumptions, result.home_price
         )
         pmi_warning = self._evaluate_pmi_warning(
+            loan_type=assumptions.loan_type,
             down_payment_percent=down_payment_percent,
             pmi=assumptions.pmi,
             result=result,
@@ -223,6 +239,7 @@ class AffordableController:
             pmi_warning=pmi_warning,
             down_payment_unit=assumptions.down_payment_unit,
             down_payment_amount=result.down_payment_amount,
+            loan_type=assumptions.loan_type,
         )
         return self.current_state
 
@@ -230,6 +247,7 @@ class AffordableController:
         self,
         mode: str | CalculatorMode | None = None,
         down_payment_unit: str | DownPaymentUnit | None = None,
+        loan_type: str | LoanType | None = None,
     ) -> CalculationViewModel:
         target_mode = (
             self.current_state.mode if mode is None else self.parse_mode(mode)
@@ -239,10 +257,15 @@ class AffordableController:
             if down_payment_unit is None
             else self.parse_down_payment_unit(down_payment_unit)
         )
-        self.is_pmi_warned = False
+        target_loan_type = (
+            self.current_state.loan_type
+            if loan_type is None
+            else self.parse_loan_type(loan_type)
+        )
         self.current_state = CalculationViewModel(
             mode=target_mode,
             down_payment_unit=target_unit,
+            loan_type=target_loan_type,
         )
         return self.current_state
 
@@ -274,12 +297,31 @@ class AffordableController:
                 pass
         raise ValidationError("Down payment unit must be 'dollars' or 'percent'.")
 
+    @staticmethod
+    def parse_loan_type(raw: object) -> LoanType:
+        if isinstance(raw, LoanType):
+            return raw
+        if isinstance(raw, str):
+            try:
+                return LoanType(raw.strip())
+            except ValueError:
+                pass
+        raise ValidationError("Loan type must be 'conventional' or 'va'.")
+
     def _parse_shared_assumptions(self, inputs: FormInputs) -> LoanAssumptions:
         down_payment_unit = self.parse_down_payment_unit(inputs.down_payment_unit)
+        loan_type = self.parse_loan_type(inputs.loan_type)
         down_payment_default = (
             self.defaults.down_payment_percent
             if down_payment_unit is DownPaymentUnit.PERCENT
             else self.defaults.down_payment
+        )
+        pmi = (
+            self._parse_number(
+                inputs.pmi, self.defaults.pmi, "Private Mortgage Insurance"
+            )
+            if loan_type.allows_pmi
+            else 0.0
         )
         return LoanAssumptions(
             down_payment=self._parse_number(
@@ -300,10 +342,9 @@ class AffordableController:
                 self.defaults.house_insurance,
                 "Homeowner's Insurance",
             ),
-            pmi=self._parse_number(
-                inputs.pmi, self.defaults.pmi, "Private Mortgage Insurance"
-            ),
+            pmi=pmi,
             down_payment_unit=down_payment_unit,
+            loan_type=loan_type,
         )
 
     def _run_calculation(
@@ -344,23 +385,22 @@ class AffordableController:
             return 100
         return min(100, round(assumptions.down_payment / home_price * 100))
 
+    @staticmethod
     def _evaluate_pmi_warning(
-        self,
+        loan_type: LoanType,
         down_payment_percent: int | float | None,
         pmi: float,
         result: MortgageResult,
     ) -> str | None:
         if (
-            result.home_price <= 0
+            not loan_type.allows_pmi
+            or result.home_price <= 0
             or result.total_loan_principal <= 0
             or down_payment_percent is None
             or down_payment_percent >= RECOMMENDED_DOWN_PAYMENT_PERCENT
             or pmi > 0
-            or self.is_pmi_warned
         ):
             return None
-
-        self.is_pmi_warned = True
         return PMI_WARNING_MESSAGE
 
     @staticmethod
