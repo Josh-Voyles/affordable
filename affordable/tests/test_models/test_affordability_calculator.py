@@ -12,6 +12,7 @@ from models.affordability_calculator import (
     CalculatorMode,
     DownPaymentUnit,
     LoanAssumptions,
+    LoanType,
     MonthlyBreakdown,
     calculate_affordability,
     calculate_max_home_price,
@@ -841,6 +842,114 @@ class TestAffordabilityCalculator(unittest.TestCase):
                 calculate_max_home_price(forward.exact_monthly.total, assumptions),
                 reverse.home_price,
             )
+
+
+    def test_loan_type_string_value_and_pmi_policy(self) -> None:
+        self.assertEqual(str(LoanType.CONVENTIONAL), "conventional")
+        self.assertEqual(str(LoanType.VA), "va")
+        self.assertTrue(LoanType.CONVENTIONAL.allows_pmi)
+        self.assertFalse(LoanType.VA.allows_pmi)
+
+    def test_va_loan_ignores_pmi_across_payment_and_affordability_modes(self) -> None:
+        scenarios = [
+            (
+                "dollars_zero_down",
+                425000.0,
+                3000.0,
+                LoanAssumptions(
+                    down_payment=0.0,
+                    interest_rate=6.125,
+                    loan_term=30.0,
+                    hoa_monthly=350.0,
+                    property_tax=0.74,
+                    house_insurance=0.74,
+                    pmi=0.85,
+                    down_payment_unit=DownPaymentUnit.DOLLARS,
+                    loan_type=LoanType.VA,
+                ),
+            ),
+            (
+                "percent_zero_down",
+                425000.0,
+                3000.0,
+                LoanAssumptions(
+                    down_payment=0.0,
+                    interest_rate=6.125,
+                    loan_term=30.0,
+                    hoa_monthly=350.0,
+                    property_tax=0.74,
+                    house_insurance=0.74,
+                    pmi=0.85,
+                    down_payment_unit=DownPaymentUnit.PERCENT,
+                    loan_type=LoanType.VA,
+                ),
+            ),
+            (
+                "percent_ten_down_15yr",
+                425000.0,
+                3500.0,
+                LoanAssumptions(
+                    down_payment=10.0,
+                    interest_rate=5.875,
+                    loan_term=15.0,
+                    hoa_monthly=200.0,
+                    property_tax=1.1,
+                    house_insurance=0.5,
+                    pmi=0.5,
+                    down_payment_unit=DownPaymentUnit.PERCENT,
+                    loan_type=LoanType.VA,
+                ),
+            ),
+        ]
+        for label, price, budget, va_assumptions in scenarios:
+            with self.subTest(case=label):
+                conventional_zero_pmi = LoanAssumptions(
+                    down_payment=va_assumptions.down_payment,
+                    interest_rate=va_assumptions.interest_rate,
+                    loan_term=va_assumptions.loan_term,
+                    hoa_monthly=va_assumptions.hoa_monthly,
+                    property_tax=va_assumptions.property_tax,
+                    house_insurance=va_assumptions.house_insurance,
+                    pmi=0.0,
+                    down_payment_unit=va_assumptions.down_payment_unit,
+                    loan_type=LoanType.CONVENTIONAL,
+                )
+                va_payment = calculate_monthly_payment(price, va_assumptions)
+                conv_payment = calculate_monthly_payment(price, conventional_zero_pmi)
+                self.assertEqual(va_payment.exact_monthly.pmi, 0.0)
+                self.assertEqual(va_payment.monthly_breakdown.pmi, 0)
+                self.assertEqual(va_payment, conv_payment)
+
+                va_afford = calculate_affordability(budget, va_assumptions)
+                conv_afford = calculate_affordability(budget, conventional_zero_pmi)
+                self.assertEqual(va_afford.exact_monthly.pmi, 0.0)
+                self.assertEqual(va_afford.monthly_breakdown.pmi, 0)
+                self.assertEqual(va_afford, conv_afford)
+
+                round_trip = calculate_monthly_payment(va_afford.home_price, va_assumptions)
+                self.assertEqual(round_trip.monthly_breakdown, va_afford.monthly_breakdown)
+                self.assertEqual(
+                    calculate_max_home_price(round_trip.exact_monthly.total, va_assumptions),
+                    va_afford.home_price,
+                )
+
+    def test_loan_type_validation_rejects_bad_type_and_invalid_pmi_on_va(self) -> None:
+        bad_types: tuple[Any, ...] = ("va", "conventional", None, 1, True)
+        for bad_type in bad_types:
+            bad_assumptions = LoanAssumptions(20.0, 6.0, 30.0, loan_type=bad_type)
+            with self.assertRaises(ValueError):
+                calculate_monthly_payment(400000.0, bad_assumptions)
+            with self.assertRaises(ValueError):
+                calculate_affordability(3000.0, bad_assumptions)
+
+        for bad_pmi in (-0.5, math.nan, math.inf, True, False):
+            bad_va = LoanAssumptions(
+                0.0, 6.0, 30.0, pmi=bad_pmi, loan_type=LoanType.VA
+            )
+            with self.assertRaises(ValueError):
+                calculate_monthly_payment(400000.0, bad_va)
+            with self.assertRaises(ValueError):
+                calculate_affordability(3000.0, bad_va)
 
 
 if __name__ == "__main__":

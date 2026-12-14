@@ -32,6 +32,7 @@ python3 -m unittest discover -s affordable/tests -t affordable
 ## Key Features
 
 - **Dual-mode mortgage calculation**: Toggle between **Find Home Price** (reverse affordability from a target monthly payment) and **Find Monthly Payment** (standard payment from a home price) while keeping shared loan inputs.
+- **Conventional and VA loan types**: Select **VA** to disable PMI and suppress the inline PMI notice, or stay on **Conventional** with non-blocking PMI guidance when putting less than 20% down.
 - **Flexible down payment units**: Enter your down payment in dollars (`$`) or as a percentage of the home price (`%`) in both modes.
 - **Full monthly cost breakdown**: Include and display principal and interest, property taxes, homeowner's insurance, HOA fees, and PMI.
 - **Built-in user guide**: Read mortgage term explanations and step-by-step instructions inside the app.

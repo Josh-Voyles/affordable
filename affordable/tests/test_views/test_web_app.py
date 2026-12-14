@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import unittest
 
-from models.affordability_calculator import DownPaymentUnit
+from models.affordability_calculator import DownPaymentUnit, LoanType
 from views.controller import (
     AffordableController,
     FormInputs,
@@ -74,8 +74,10 @@ class TestAffordableWebApp(unittest.TestCase):
         self.assertEqual(state["total_principal"], 0)
         self.assertEqual(state["total_interest"], 0)
         self.assertEqual(state["down_payment_label"], "-")
+        self.assertEqual(state["loan_type"], "conventional")
+        self.assertIsNone(state["pmi_warning"])
 
-    def test_calculate_known_case_1_and_pmi_warning_once(self) -> None:
+    def test_calculate_known_case_1_and_stateless_pmi_warning(self) -> None:
         payload = {
             "monthly_payment": "1300",
             "down_payment": "1",
@@ -89,6 +91,7 @@ class TestAffordableWebApp(unittest.TestCase):
         status, state = self._post_json("/api/calculate", payload)
         self.assertEqual(status, HTTPStatus.OK)
         self.assertEqual(state["mode"], "affordability")
+        self.assertEqual(state["loan_type"], "conventional")
         self.assertEqual(state["home_price"], 310908)
         self.assertEqual(state["home_affordability"], 310908)
         self.assertEqual(state["monthly_payment"], 1300)
@@ -101,7 +104,14 @@ class TestAffordableWebApp(unittest.TestCase):
 
         status_repeat, state_repeat = self._post_json("/api/calculate", payload)
         self.assertEqual(status_repeat, HTTPStatus.OK)
-        self.assertIsNone(state_repeat["pmi_warning"])
+        self.assertEqual(state_repeat["pmi_warning"], PMI_WARNING_MESSAGE)
+
+        status_va, state_va = self._post_json(
+            "/api/calculate", {**payload, "loan_type": "va"}
+        )
+        self.assertEqual(status_va, HTTPStatus.OK)
+        self.assertEqual(state_va["loan_type"], "va")
+        self.assertIsNone(state_va["pmi_warning"])
 
     def test_calculate_known_case_2_fifteen_year_term(self) -> None:
         status, state = self._post_json(
@@ -274,7 +284,7 @@ class TestAffordableWebApp(unittest.TestCase):
         inputs = FormInputs.from_mapping({"mode": "payment", "pmi": -0.0})
         self.assertEqual(inputs.pmi, "0")
 
-    def test_reset_preserves_or_switches_mode_and_rearms_pmi_warning(self) -> None:
+    def test_reset_preserves_or_switches_mode_and_clears_pmi_warning(self) -> None:
         self._post_json("/api/calculate", {"mode": "payment", "home_price": "425000"})
 
         empty_resp = self.app.handle_request("POST", "/api/reset")
@@ -284,6 +294,7 @@ class TestAffordableWebApp(unittest.TestCase):
         self.assertEqual(empty_state["home_price"], 0)
         self.assertEqual(empty_state["monthly_payment"], 0)
         self.assertEqual(empty_state["down_payment_label"], "-")
+        self.assertIsNone(empty_state["pmi_warning"])
 
         status_switch, switched = self._post_json(
             "/api/reset", {"mode": "affordability"}
@@ -301,8 +312,10 @@ class TestAffordableWebApp(unittest.TestCase):
             "pmi": "0",
             "house_insurance": "0",
         }
-        self._post_json("/api/calculate", payload)
-        self._post_json("/api/reset", {})
+        _, warned = self._post_json("/api/calculate", payload)
+        self.assertEqual(warned["pmi_warning"], PMI_WARNING_MESSAGE)
+        _, reset_state = self._post_json("/api/reset", {})
+        self.assertIsNone(reset_state["pmi_warning"])
         _, state_after_reset = self._post_json("/api/calculate", payload)
         self.assertEqual(state_after_reset["pmi_warning"], PMI_WARNING_MESSAGE)
 
@@ -528,7 +541,9 @@ class TestAffordableWebApp(unittest.TestCase):
         self.assertEqual(state_empty["down_payment_label"], "-")
         self.assertIsNone(state_empty["pmi_warning"])
 
-    def test_reset_preserves_switches_and_atomically_validates_unit(self) -> None:
+    def test_reset_preserves_switches_and_atomically_validates_unit_and_loan_type(
+        self,
+    ) -> None:
         _, initial = self._post_json(
             "/api/calculate",
             {
@@ -540,6 +555,7 @@ class TestAffordableWebApp(unittest.TestCase):
             },
         )
         self.assertEqual(initial["pmi_warning"], PMI_WARNING_MESSAGE)
+        self.assertEqual(initial["loan_type"], "conventional")
 
         for bad_reset in (
             {"down_payment_unit": "invalid"},
@@ -547,6 +563,11 @@ class TestAffordableWebApp(unittest.TestCase):
             {"down_payment_unit": None},
             {"down_payment_unit": True},
             {"mode": "affordability", "down_payment_unit": "bad"},
+            {"loan_type": "fha"},
+            {"loan_type": ""},
+            {"loan_type": None},
+            {"loan_type": True},
+            {"mode": "affordability", "loan_type": "VA"},
         ):
             bad_status, _ = self._post_json("/api/reset", bad_reset)
             self.assertEqual(bad_status, HTTPStatus.BAD_REQUEST, msg=str(bad_reset))
@@ -555,23 +576,33 @@ class TestAffordableWebApp(unittest.TestCase):
             self.app.handle_request("GET", "/api/state").body.decode("utf-8")
         )
         self.assertEqual(current, initial)
-        self.assertTrue(self.app.controller.is_pmi_warned)
+        self.assertEqual(current["pmi_warning"], PMI_WARNING_MESSAGE)
 
         keep_status, kept = self._post_json("/api/reset", {})
         self.assertEqual(keep_status, HTTPStatus.OK)
         self.assertEqual(kept["mode"], "payment")
         self.assertEqual(kept["down_payment_unit"], "percent")
+        self.assertEqual(kept["loan_type"], "conventional")
         self.assertEqual(kept["down_payment_amount"], 0)
         self.assertEqual(kept["down_payment_label"], "-")
-        self.assertFalse(self.app.controller.is_pmi_warned)
+        self.assertIsNone(kept["pmi_warning"])
 
         switch_status, switched = self._post_json(
             "/api/reset",
-            {"mode": "affordability", "down_payment_unit": "dollars"},
+            {
+                "mode": "affordability",
+                "down_payment_unit": "dollars",
+                "loan_type": "va",
+            },
         )
         self.assertEqual(switch_status, HTTPStatus.OK)
         self.assertEqual(switched["mode"], "affordability")
         self.assertEqual(switched["down_payment_unit"], "dollars")
+        self.assertEqual(switched["loan_type"], "va")
+
+        keep_va_status, kept_va = self._post_json("/api/reset", {})
+        self.assertEqual(keep_va_status, HTTPStatus.OK)
+        self.assertEqual(kept_va["loan_type"], "va")
 
     def test_percent_api_validation_and_unbounded_reverse_handling(self) -> None:
         for bad_payload in (
@@ -628,6 +659,122 @@ class TestAffordableWebApp(unittest.TestCase):
         self.assertEqual(inputs_none.down_payment_unit, "dollars")
         with self.assertRaises(ValidationError):
             FormInputs.from_mapping({"down_payment_unit": True})
+
+
+    def test_index_renders_inline_pmi_notice_and_loan_type_switch(self) -> None:
+        response = self.app.handle_request("GET", "/")
+        self.assertEqual(response.status, HTTPStatus.OK)
+        page = response.body.decode("utf-8")
+        self.assertNotIn('<dialog id="pmiDialog">', page)
+        self.assertNotIn("showModal", page)
+        self.assertIn('id="pmiNotice"', page)
+        self.assertIn('role="region"', page)
+        self.assertIn('aria-label="PMI notice"', page)
+        self.assertIn('id="pmiNoticeUseVaBtn"', page)
+        self.assertIn("Use VA Loan", page)
+        self.assertIn('id="pmiNoticeDismissBtn"', page)
+        self.assertIn('id="pmiNoticeAnnouncer"', page)
+        self.assertIn('role="status"', page)
+        self.assertIn('id="loanTypeSwitch"', page)
+        self.assertIn('aria-labelledby="loanTypeLabel"', page)
+        self.assertIn('data-loan-type="conventional"', page)
+        self.assertIn('data-loan-type="va"', page)
+        self.assertIn("Conventional", page)
+        self.assertIn(">VA</button>", page)
+        self.assertIn("conventionalPmiDraft", page)
+        self.assertIn("pmiNoticeDismissed", page)
+
+    def test_va_loan_suppresses_pmi_and_warning_across_modes_and_units(self) -> None:
+        cases = [
+            {
+                "mode": "payment",
+                "home_price": "425000",
+                "down_payment": "0",
+                "down_payment_unit": "dollars",
+                "pmi": "0",
+                "loan_type": "va",
+            },
+            {
+                "mode": "payment",
+                "home_price": "425000",
+                "down_payment": "0",
+                "down_payment_unit": "percent",
+                "pmi": "0.85",
+                "loan_type": "va",
+            },
+            {
+                "mode": "affordability",
+                "monthly_payment": "3000",
+                "down_payment": "0",
+                "down_payment_unit": "percent",
+                "pmi": "0.85",
+                "loan_type": "va",
+            },
+            {
+                "mode": "affordability",
+                "monthly_payment": "3000",
+                "down_payment": "10000",
+                "down_payment_unit": "dollars",
+                "pmi": "not-a-number",
+                "loan_type": "va",
+            },
+        ]
+        for payload in cases:
+            with self.subTest(payload=payload):
+                status, state = self._post_json("/api/calculate", payload)
+                self.assertEqual(status, HTTPStatus.OK)
+                self.assertEqual(state["loan_type"], "va")
+                self.assertEqual(state["monthly_breakdown"]["pmi"], 0)
+                self.assertIsNone(state["pmi_warning"])
+
+        _, conv_zero = self._post_json(
+            "/api/calculate",
+            {
+                "mode": "payment",
+                "home_price": "425000",
+                "down_payment": "0",
+                "down_payment_unit": "percent",
+                "pmi": "0",
+                "loan_type": "conventional",
+            },
+        )
+        _, va_with_pmi = self._post_json(
+            "/api/calculate",
+            {
+                "mode": "payment",
+                "home_price": "425000",
+                "down_payment": "0",
+                "down_payment_unit": "percent",
+                "pmi": "0.85",
+                "loan_type": "va",
+            },
+        )
+        self.assertEqual(conv_zero["pmi_warning"], PMI_WARNING_MESSAGE)
+        self.assertIsNone(va_with_pmi["pmi_warning"])
+        self.assertEqual(va_with_pmi["monthly_payment"], conv_zero["monthly_payment"])
+        self.assertEqual(
+            va_with_pmi["monthly_breakdown"], conv_zero["monthly_breakdown"]
+        )
+
+    def test_loan_type_api_and_mapping_validation(self) -> None:
+        for bad_payload in (
+            {"loan_type": "fha"},
+            {"loan_type": "VA"},
+            {"loan_type": ""},
+            {"loan_type": True},
+            {"loan_type": 1},
+            {"loan_type": "va", "pmi": True},
+        ):
+            status, body = self._post_json("/api/calculate", bad_payload)
+            self.assertEqual(status, HTTPStatus.BAD_REQUEST, msg=str(bad_payload))
+            self.assertIn("error", body)
+
+        inputs_enum = FormInputs.from_mapping({"loan_type": LoanType.VA})
+        self.assertEqual(inputs_enum.loan_type, "va")
+        inputs_none = FormInputs.from_mapping({"loan_type": None})
+        self.assertEqual(inputs_none.loan_type, "conventional")
+        with self.assertRaises(ValidationError):
+            FormInputs.from_mapping({"loan_type": True})
 
 
 if __name__ == "__main__":

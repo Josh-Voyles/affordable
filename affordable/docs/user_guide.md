@@ -15,9 +15,10 @@ Affordable runs a local server on your machine and opens in your web browser wit
 - **Calculator**: Open the mortgage calculator.
 - **Guide**: Open this user guide.
 - **Quit**: Exit the application.
-- **Find Home Price / Find Monthly Payment**: Switch between reverse affordability mode and standard monthly payment mode while keeping shared loan inputs and your selected down payment unit.
+- **Find Home Price / Find Monthly Payment**: Switch between reverse affordability mode and standard monthly payment mode while keeping shared loan inputs, your selected loan type, and your selected down payment unit.
+- **Loan Type `Conventional` / `VA` toggle**: Switch between a conventional loan and a VA loan. Selecting **VA** disables the PMI input (preserving any entered conventional PMI rate if you switch back) and suppresses PMI charges and PMI notices.
 - **Down Payment `$` / `%` toggle**: Switch between entering a fixed dollar down payment or a percentage of the home price. Each unit keeps its own draft value while you compare options.
-- **Reset**: Clear all inputs, reset results to `$0`, and stay in the active mode and down payment unit.
+- **Reset**: Clear all inputs, reset results to `$0`, and stay in the active mode, loan type, and down payment unit.
 - **Calculate**: Compute your home price or monthly payment estimate and loan totals.
 
 ### Allowed Inputs
@@ -33,21 +34,22 @@ Mode-specific primary input (defaults apply when left blank):
 
 Shared loan assumptions (persist when switching modes):
 
+- Loan Type (`Conventional` or `VA`, default `Conventional`)
 - Down Payment (default `$85000` in `$` mode, or `20%` in `%` mode)
 - Interest Rate (default `6.125%`)
 - Loan Term (`30` or `15` years, default `30`)
 - Expected HOA fee (default `$350/mo`)
 - Property Tax Rate (default `0.74%/yr`)
-- Private Mortgage Insurance (PMI, default `0.00%`)
+- Private Mortgage Insurance (PMI, default `0.00%`; disabled and set to `0` for VA loans)
 - Homeowner's Insurance (default `0.74%/yr`)
 
 ## Step-by-Step Guide
 
-1. Open Affordable. The **Calculator** view loads in **Find Home Price** mode with Down Payment set to `$` by default.
+1. Open Affordable. The **Calculator** view loads in **Find Home Price** mode with Loan Type set to **Conventional** and Down Payment set to `$` by default.
 2. Select **Find Home Price** to estimate maximum home price from a monthly budget, or **Find Monthly Payment** to estimate monthly cost from a home price.
-3. Enter your desired monthly payment or home price along with your down payment (choosing `$` or `%`), interest rate, loan term, HOA fee, property tax rate, PMI rate, and homeowner's insurance rate, or leave fields blank to use defaults.
-4. Select **Calculate**. The header updates with your headline estimate, down payment percentage or dollar amount, monthly cost breakdown, total loan cost, principal, and interest.
-5. Select **Reset** to clear all inputs and start over in the active mode and down payment unit.
+3. Choose **Conventional** or **VA** for Loan Type, then enter your desired monthly payment or home price along with your down payment (choosing `$` or `%`), interest rate, loan term, HOA fee, property tax rate, PMI rate (for conventional loans), and homeowner's insurance rate, or leave fields blank to use defaults.
+4. Select **Calculate**. The header updates with your headline estimate, down payment percentage or dollar amount, monthly cost breakdown, total loan cost, principal, and interest. On conventional loans with less than 20% down and `0%` PMI, an inline PMI notice appears above the form with a quick **Use VA Loan** action and a dismiss button.
+5. Select **Reset** to clear all inputs and start over in the active mode, loan type, and down payment unit.
 6. Select **Guide** to open this user guide inside the application.
 7. Select **Quit** when you finish.
 
@@ -80,7 +82,11 @@ Mortgage calculators produce planning estimates, not exact lender quotes. Proper
 
 ### What is Private Mortgage Insurance (PMI)?
 
-Lenders often require PMI when a buyer puts down less than 20 percent (loan-to-value ratio above 80 percent). National averages typically range from 0.19% to 2.25% of the loan amount per year, depending on loan size and credit score. Once your loan-to-value ratio drops below 80 percent, you can usually request PMI removal.
+Lenders often require PMI on conventional loans when a buyer puts down less than 20 percent (loan-to-value ratio above 80 percent). National averages typically range from 0.19% to 2.25% of the loan amount per year, depending on loan size and credit score. Once your loan-to-value ratio drops below 80 percent, you can usually request PMI removal. VA loans do not require PMI, so selecting **VA** disables PMI and suppresses the inline PMI notice.
+
+### Does Affordable include the VA funding fee?
+
+No. VA funding fees depend on first or subsequent use, down payment tier, whether the fee is financed, and disability or service exemptions. Affordable models VA loans without PMI and excludes upfront loan fees, consistent with other closing costs.
 
 ### What is an HOA fee?
 
