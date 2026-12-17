@@ -2,11 +2,11 @@
 
 ## Introduction
 
-Affordable is a dual-mode mortgage calculator built with Python's standard library. Switch between **Find Home Price** (start from a target monthly housing budget to estimate the maximum home price) and **Find Monthly Payment** (start from a home price to estimate your monthly payment). Both modes show a monthly cost breakdown alongside total loan cost, principal, and interest.
+Affordable is a dual-mode mortgage calculator built with Python's standard library. Switch between **Find Home Price** (start from a target monthly housing budget to estimate the maximum home price) and **Find Monthly Payment** (start from a home price to estimate your monthly payment). Both modes show a proportional monthly cost bar, lifetime loan totals, an interactive loan amortization graph, an extra monthly principal simulator, and a collapsible amortization schedule.
 
 ## About Affordable
 
-Affordable runs as a web application with no external packages required. Open it in your web browser, choose a mode at the top of the calculator card, enter your target monthly payment or home price along with loan assumptions, and select **Calculate**. The header displays your estimate, monthly breakdown (`P&I`, `Tax`, `Insurance`, `HOA`, `PMI`), complementary down payment summary (percentage in `$` mode or dollar amount in `%` mode), total loan cost, principal, and total interest.
+Affordable runs as a web application with no external packages required. Open it in your web browser, choose a mode at the top of the calculator card, enter your target monthly payment or home price along with loan assumptions, and select **Calculate**. The header updates with your estimate, complementary down payment summary (percentage in `$` mode or dollar amount in `%` mode), a color-coded monthly breakdown bar (`P&I`, `Tax`, `Insurance`, `HOA`, `PMI`) with whole-dollar and percentage shares, total loan cost, principal, total interest, and a lifetime principal-versus-interest split bar. For financed loans, a **Loan Amortization** card appears below the form with a balance and equity graph, key payoff milestones, an optional extra monthly principal simulator, and a collapsible **Amortization Schedule**.
 
 ## Usage
 
@@ -17,8 +17,11 @@ Affordable runs as a web application with no external packages required. Open it
 - **Find Home Price / Find Monthly Payment**: Switch between reverse affordability mode and standard monthly payment mode while keeping shared loan inputs, your selected loan type, and your selected down payment unit.
 - **Loan Type `Conventional` / `VA` toggle**: Switch between a conventional loan and a VA loan. Selecting **VA** disables the PMI input (preserving any entered conventional PMI rate if you switch back) and suppresses PMI charges and PMI notices.
 - **Down Payment `$` / `%` toggle**: Switch between entering a fixed dollar down payment or a percentage of the home price. Each unit keeps its own draft value while you compare options.
-- **Reset**: Clear all inputs, reset results to `$0`, and stay in the active mode, loan type, and down payment unit.
-- **Calculate**: Compute your home price or monthly payment estimate and loan totals.
+- **Reset**: Clear all inputs, reset results to `$0`, hide post-calculation panels, and stay in the active mode, loan type, and down payment unit.
+- **Calculate**: Compute your home price or monthly payment estimate, visual cost breakdowns, and loan amortization timeline.
+- **Loan Amortization graph**: Hover, tap, or use the left and right arrow keys (`Home` and `End` jump to Year 0 or payoff) to inspect remaining balance, equity, and cumulative interest for any year.
+- **Extra Monthly Principal**: Inside the **Loan Amortization** card, enter an optional extra monthly dollar amount toward principal and select **Apply** to compare interest saved, time saved, accelerated balance, and earlier PMI drop-off without changing your base qualifying payment or maximum home price. Select **Clear** to return to the baseline schedule.
+- **Amortization Schedule**: Expand the collapsible table at the bottom of the **Loan Amortization** card to view **Yearly** or **Monthly** principal, interest, ending balance, and equity rows. When extra principal is active, switch between **With Extra** and **Baseline**.
 
 ### Allowed Inputs
 
@@ -34,7 +37,7 @@ Mode-specific primary input (defaults apply when left blank):
 Shared loan assumptions (persist when switching modes):
 
 - Loan Type (`Conventional` or `VA`, default `Conventional`)
-- Down Payment (default `$85000` in `$` mode, or `20%` in `%` mode)
+- Down Payment (default `$0` in `$` mode, or `0%` in `%` mode)
 - Interest Rate (default `6.125%`)
 - Loan Term (`30` or `15` years, default `30`)
 - Expected HOA fee (default `$350/mo`)
@@ -47,9 +50,10 @@ Shared loan assumptions (persist when switching modes):
 1. Open Affordable. The **Calculator** view loads in **Find Home Price** mode with Loan Type set to **Conventional** and Down Payment set to `$` by default.
 2. Select **Find Home Price** to estimate maximum home price from a monthly budget, or **Find Monthly Payment** to estimate monthly cost from a home price.
 3. Choose **Conventional** or **VA** for Loan Type, then enter your desired monthly payment or home price along with your down payment (choosing `$` or `%`), interest rate, loan term, HOA fee, property tax rate, PMI rate (for conventional loans), and homeowner's insurance rate, or leave fields blank to use defaults.
-4. Select **Calculate**. The header updates with your headline estimate, down payment percentage or dollar amount, monthly cost breakdown, total loan cost, principal, and interest. On conventional loans with less than 20% down and `0%` PMI, an inline PMI notice appears above the form with a quick **Use VA Loan** action and a dismiss button.
-5. Select **Reset** to clear all inputs and start over in the active mode, loan type, and down payment unit.
-6. Select **Guide** to open this user guide inside the application.
+4. Select **Calculate**. The header updates with your headline estimate, down payment percentage or dollar amount, proportional monthly cost bar, total loan cost, principal, interest, and lifetime principal-versus-interest bar. On conventional loans with less than 20% down and `0%` PMI, an inline PMI notice appears above the form with a quick **Use VA Loan** action and a dismiss button.
+5. Review the **Loan Amortization** card below the form for any financed loan. Inspect individual years on the graph, review key milestones (including 80% and 78% LTV PMI drop-off dates when conventional PMI is active), optionally apply an **Extra Monthly Principal** payment, or expand **Amortization Schedule** to browse **Yearly** and **Monthly** rows.
+6. Select **Reset** to clear all inputs and start over in the active mode, loan type, and down payment unit.
+7. Select **Guide** to open this user guide inside the application.
 
 ## FAQ
 
@@ -58,9 +62,9 @@ Shared loan assumptions (persist when switching modes):
 Affordable helps you plan a mortgage from either a target monthly budget or a target home price. By combining principal and interest, property taxes, homeowner's insurance, HOA fees, and PMI, it estimates:
 
 - Maximum house price (or estimated monthly payment)
-- Monthly payment breakdown (`P&I`, `Tax`, `Insurance`, `HOA`, `PMI`)
-- Total loan cost (principal plus interest)
-- Loan principal and total interest
+- Proportional monthly payment breakdown (`P&I`, `Tax`, `Insurance`, `HOA`, `PMI`)
+- Total loan cost, loan principal, total interest, and principal-versus-interest share
+- Loan amortization balance and equity curve, payoff milestones (including conventional 80% and 78% LTV PMI drop-off when PMI is active), extra monthly principal savings, and yearly or monthly amortization schedules
 
 ### What information do I need?
 
