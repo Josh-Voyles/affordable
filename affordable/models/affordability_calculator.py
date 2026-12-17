@@ -135,16 +135,6 @@ class MortgageResult:
     down_payment_amount: int = 0
 
 
-@dataclass(frozen=True)
-class AffordabilityResult:
-    """Calculated home affordability and loan totals in whole dollars."""
-
-    max_home_price: int
-    total_loan_cost: int
-    total_loan_principal: int
-    total_loan_interest: int
-
-
 def _validate_non_negative(value: float, name: str) -> float:
     if isinstance(value, bool):
         raise ValueError(f"{name} must be a finite non-negative number")
@@ -473,57 +463,3 @@ def calculate_affordability(
     clean = _validate_assumptions(assumptions)
     max_price = calculate_max_home_price(budget, clean)
     return _build_result(CalculatorMode.AFFORDABILITY, max_price, clean)
-
-
-class AffordabilityCalculator:
-    """Calculates maximum home affordability from a target monthly payment."""
-
-    def __init__(self) -> None:
-        self._max_home_price: int = 0
-        self._total_loan_cost: int = 0
-        self._total_loan_principal: int = 0
-        self._total_loan_interest: int = 0
-
-    def get_max_home_price(self) -> int:
-        return self._max_home_price
-
-    def get_total_loan_cost(self) -> int:
-        return self._total_loan_cost
-
-    def get_total_loan_principal(self) -> int:
-        return self._total_loan_principal
-
-    def get_total_loan_interest(self) -> int:
-        return self._total_loan_interest
-
-    def process_affordability(
-        self,
-        monthly_payment: float,
-        down_payment: float,
-        interest_rate: float,
-        loan_term: float,
-        hoa_monthly: float,
-        property_tax: float,
-        house_insurance: float,
-        pmi: float,
-    ) -> AffordabilityResult:
-        assumptions = LoanAssumptions(
-            down_payment=down_payment,
-            interest_rate=interest_rate,
-            loan_term=loan_term,
-            hoa_monthly=hoa_monthly,
-            property_tax=property_tax,
-            house_insurance=house_insurance,
-            pmi=pmi,
-        )
-        result = calculate_affordability(monthly_payment, assumptions)
-        self._max_home_price = result.home_price
-        self._total_loan_cost = result.total_loan_cost
-        self._total_loan_principal = result.total_loan_principal
-        self._total_loan_interest = result.total_loan_interest
-        return AffordabilityResult(
-            max_home_price=self._max_home_price,
-            total_loan_cost=self._total_loan_cost,
-            total_loan_principal=self._total_loan_principal,
-            total_loan_interest=self._total_loan_interest,
-        )

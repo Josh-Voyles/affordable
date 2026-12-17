@@ -14,12 +14,12 @@ From the repository root, run:
 python3 affordable/main.py
 ```
 
-Affordable starts a local loopback server on `127.0.0.1` and opens the calculator in your default web browser. Select **Quit** in the sidebar or press `Ctrl+C` in the terminal to stop the server.
+Affordable starts an HTTP server at `http://127.0.0.1:8000/`. Open that URL in your web browser, and press `Ctrl+C` in the terminal to stop the server.
 
 Optional flags:
 
-- `--port <number>`: Bind a specific local port instead of choosing an available port automatically.
-- `--no-browser`: Print the local URL without opening a browser window.
+- `--host <address>`: Bind a specific host address (default `127.0.0.1`).
+- `--port <number>`: Bind a specific port (default `8000`).
 
 ## Run Tests
 
@@ -36,7 +36,7 @@ python3 -m unittest discover -s affordable/tests -t affordable
 - **Flexible down payment units**: Enter your down payment in dollars (`$`) or as a percentage of the home price (`%`) in both modes.
 - **Full monthly cost breakdown**: Include and display principal and interest, property taxes, homeowner's insurance, HOA fees, and PMI.
 - **Built-in user guide**: Read mortgage term explanations and step-by-step instructions inside the app.
-- **Zero external dependencies**: Runs using Python's built-in `http.server`, `webbrowser`, and `unittest` modules.
+- **Zero external dependencies**: Runs using Python's built-in `http.server` and `unittest` modules.
 
 ## File Structure
 
@@ -62,7 +62,6 @@ python3 -m unittest discover -s affordable/tests -t affordable
     │       └── test_web_app.py
     └── views
         ├── __init__.py
-        ├── controller.py
         ├── markdown_renderer.py
         └── web_app.py
 ```

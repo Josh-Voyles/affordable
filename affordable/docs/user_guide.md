@@ -6,7 +6,7 @@ Affordable is a dual-mode mortgage calculator built with Python's standard libra
 
 ## About Affordable
 
-Affordable runs a local server on your machine and opens in your web browser with no external packages required. Choose a mode at the top of the calculator card, enter your target monthly payment or home price along with loan assumptions, and select **Calculate**. The header displays your estimate, monthly breakdown (`P&I`, `Tax`, `Insurance`, `HOA`, `PMI`), complementary down payment summary (percentage in `$` mode or dollar amount in `%` mode), total loan cost, principal, and total interest.
+Affordable runs as a web application with no external packages required. Open it in your web browser, choose a mode at the top of the calculator card, enter your target monthly payment or home price along with loan assumptions, and select **Calculate**. The header displays your estimate, monthly breakdown (`P&I`, `Tax`, `Insurance`, `HOA`, `PMI`), complementary down payment summary (percentage in `$` mode or dollar amount in `%` mode), total loan cost, principal, and total interest.
 
 ## Usage
 
@@ -14,7 +14,6 @@ Affordable runs a local server on your machine and opens in your web browser wit
 
 - **Calculator**: Open the mortgage calculator.
 - **Guide**: Open this user guide.
-- **Quit**: Exit the application.
 - **Find Home Price / Find Monthly Payment**: Switch between reverse affordability mode and standard monthly payment mode while keeping shared loan inputs, your selected loan type, and your selected down payment unit.
 - **Loan Type `Conventional` / `VA` toggle**: Switch between a conventional loan and a VA loan. Selecting **VA** disables the PMI input (preserving any entered conventional PMI rate if you switch back) and suppresses PMI charges and PMI notices.
 - **Down Payment `$` / `%` toggle**: Switch between entering a fixed dollar down payment or a percentage of the home price. Each unit keeps its own draft value while you compare options.
@@ -51,7 +50,6 @@ Shared loan assumptions (persist when switching modes):
 4. Select **Calculate**. The header updates with your headline estimate, down payment percentage or dollar amount, monthly cost breakdown, total loan cost, principal, and interest. On conventional loans with less than 20% down and `0%` PMI, an inline PMI notice appears above the form with a quick **Use VA Loan** action and a dismiss button.
 5. Select **Reset** to clear all inputs and start over in the active mode, loan type, and down payment unit.
 6. Select **Guide** to open this user guide inside the application.
-7. Select **Quit** when you finish.
 
 ## FAQ
 

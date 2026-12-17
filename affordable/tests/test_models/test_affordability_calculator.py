@@ -8,7 +8,6 @@ from typing import Any
 import unittest
 
 from models.affordability_calculator import (
-    AffordabilityCalculator,
     CalculatorMode,
     DownPaymentUnit,
     LoanAssumptions,
@@ -23,49 +22,45 @@ from models.affordability_calculator import (
 
 
 class TestAffordabilityCalculator(unittest.TestCase):
-    def setUp(self) -> None:
-        self.calculator = AffordabilityCalculator()
-
     def test_calculator_mode_string_value(self) -> None:
         self.assertEqual(str(CalculatorMode.AFFORDABILITY), "affordability")
         self.assertEqual(str(CalculatorMode.PAYMENT), "payment")
 
-    def test_process_affordability(self) -> None:
-        result = self.calculator.process_affordability(
-            1500.0, 20000.0, 5, 30, 50, 1.5, 0.75, 0.85
+    def test_calculate_affordability_baseline(self) -> None:
+        result = calculate_affordability(
+            1500.0,
+            LoanAssumptions(20000.0, 5.0, 30.0, 50.0, 1.5, 0.75, 0.85),
         )
-        self.assertEqual(result.max_home_price, 197638)
+        self.assertEqual(result.home_price, 197638)
         self.assertEqual(result.total_loan_cost, 343296)
         self.assertEqual(result.total_loan_principal, 177638)
         self.assertEqual(result.total_loan_interest, 165658)
-        self.assertEqual(self.calculator.get_max_home_price(), 197638)
-        self.assertEqual(self.calculator.get_total_loan_cost(), 343296)
-        self.assertEqual(self.calculator.get_total_loan_principal(), 177638)
-        self.assertEqual(self.calculator.get_total_loan_interest(), 165658)
 
-    def test_process_affordability_with_zero_interest(self) -> None:
-        result = self.calculator.process_affordability(
-            1500.0, 20000.0, 0, 30, 50, 1.5, 0.75, 0.85
+    def test_calculate_affordability_with_zero_interest(self) -> None:
+        result = calculate_affordability(
+            1500.0,
+            LoanAssumptions(20000.0, 0.0, 30.0, 50.0, 1.5, 0.75, 0.85),
         )
-        self.assertEqual(result.max_home_price, 283471)
-        self.assertEqual(self.calculator.get_max_home_price(), 283471)
+        self.assertEqual(result.home_price, 283471)
         self.assertEqual(result.total_loan_principal, 263471)
         self.assertEqual(result.total_loan_cost, 263471)
         self.assertEqual(result.total_loan_interest, 0)
 
     def test_hoa_exceeding_monthly_payment_returns_zero(self) -> None:
-        result = self.calculator.process_affordability(
-            300.0, 20000.0, 6.0, 30, 500.0, 1.0, 0.5, 0.0
+        result = calculate_affordability(
+            300.0,
+            LoanAssumptions(20000.0, 6.0, 30.0, 500.0, 1.0, 0.5, 0.0),
         )
-        self.assertEqual(result.max_home_price, 0)
+        self.assertEqual(result.home_price, 0)
         self.assertEqual(result.total_loan_cost, 0)
         self.assertEqual(result.total_loan_principal, 0)
         self.assertEqual(result.total_loan_interest, 0)
 
     def test_non_positive_loan_term_raises_value_error(self) -> None:
         with self.assertRaises(ValueError):
-            self.calculator.process_affordability(
-                1500.0, 20000.0, 5.0, 0, 50.0, 1.5, 0.75, 0.0
+            calculate_affordability(
+                1500.0,
+                LoanAssumptions(20000.0, 5.0, 0.0, 50.0, 1.5, 0.75, 0.0),
             )
 
     def test_calculate_monthly_breakdown_components(self) -> None:

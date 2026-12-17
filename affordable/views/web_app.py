@@ -1,31 +1,111 @@
-"""Standard-library local web UI for Affordable."""
+"""Standard-library web application for Affordable."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
 import html
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-import threading
+import math
+from pathlib import Path
+import re
+from typing import Mapping, TypeVar
 from urllib.parse import urlsplit
-import webbrowser
 
-from views.controller import (
-    ALLOWED_LOAN_TERMS,
-    AffordableController,
-    FormDefaults,
-    FormInputs,
-    ValidationError,
+from models.affordability_calculator import (
+    CalculatorMode,
+    DownPaymentUnit,
+    LoanAssumptions,
+    LoanType,
+    MortgageResult,
+    RoundedMonthlyBreakdown,
+    calculate_affordability,
+    calculate_monthly_payment,
 )
 from views.markdown_renderer import render_markdown
 
 APP_TITLE = "Affordable"
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8000
 MAX_REQUEST_BODY_BYTES = 16_384
+NUMERIC_INPUT_PATTERN = re.compile(r"^(?:\d+(?:\.\d*)?|\.\d+)$")
+ALLOWED_LOAN_TERMS: tuple[int, ...] = (30, 15)
+RECOMMENDED_DOWN_PAYMENT_PERCENT = 20
+PMI_WARNING_MESSAGE = (
+    "Private Mortgage Insurance is typically required for conventional loans "
+    "with down payments less than 20%."
+)
+MISSING_GUIDE_MESSAGE = (
+    "File Not Found: Please open an issue -> https://github.com/Josh-Voyles/affordable/issues"
+)
+DEFAULT_GUIDE_PATH = Path(__file__).resolve().parent.parent / "docs" / "user_guide.md"
+
+_E = TypeVar("_E", bound=Enum)
 
 
-def _reject_json_constant(token: str) -> object:
-    raise ValueError(f"Invalid JSON constant: {token}")
+class ValidationError(ValueError):
+    """Raised when a client supplies invalid calculator input."""
+
+
+@dataclass(frozen=True)
+class FormDefaults:
+    """Placeholder default values applied when an input field is left blank."""
+
+    monthly_payment: float = 3000.0
+    down_payment: float = 85000.0
+    interest_rate: float = 6.125
+    loan_term: int = 30
+    hoa_monthly: float = 350.0
+    property_tax: float = 0.74
+    pmi: float = 0.0
+    house_insurance: float = 0.74
+    home_price: float = 425000.0
+    down_payment_percent: float = 20.0
+
+
+@dataclass(frozen=True)
+class CalculationPayload:
+    """Serialized calculation response returned by POST /api/calculate."""
+
+    mode: CalculatorMode
+    home_price: int
+    monthly_payment: int
+    monthly_breakdown: RoundedMonthlyBreakdown
+    total_loan_cost: int
+    total_principal: int
+    total_interest: int
+    down_payment_percent: int | float | None
+    pmi_warning: str | None
+    down_payment_unit: DownPaymentUnit
+    down_payment_amount: int
+    loan_type: LoanType
+
+    @property
+    def down_payment_label(self) -> str:
+        if self.down_payment_percent is None:
+            return "-"
+        if self.down_payment_unit is DownPaymentUnit.PERCENT:
+            return f"Down Payment: ${self.down_payment_amount:,}"
+        return f"Down Payment: {self.down_payment_percent}%"
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "mode": self.mode.value,
+            "home_price": self.home_price,
+            "monthly_payment": self.monthly_payment,
+            "monthly_breakdown": self.monthly_breakdown.to_dict(),
+            "total_loan_cost": self.total_loan_cost,
+            "total_principal": self.total_principal,
+            "total_interest": self.total_interest,
+            "down_payment_percent": self.down_payment_percent,
+            "down_payment_label": self.down_payment_label,
+            "pmi_warning": self.pmi_warning,
+            "down_payment_unit": self.down_payment_unit.value,
+            "down_payment_amount": self.down_payment_amount,
+            "loan_type": self.loan_type.value,
+        }
 
 
 @dataclass(frozen=True)
@@ -35,15 +115,247 @@ class HttpResponse:
     status: int
     content_type: str
     body: bytes
-    should_shutdown: bool = False
+
+
+def _reject_json_constant(token: str) -> object:
+    raise ValueError(f"Invalid JSON constant: {token}")
+
+
+def _parse_enum(
+    raw: object,
+    enum_cls: type[_E],
+    default: _E,
+    error_message: str,
+) -> _E:
+    if raw is None:
+        return default
+    if isinstance(raw, enum_cls):
+        return raw
+    if isinstance(raw, str):
+        try:
+            return enum_cls(raw.strip())
+        except ValueError:
+            pass
+    raise ValidationError(error_message)
+
+
+def _validate_numeric_value(raw: int | float, label: str) -> float:
+    try:
+        value = float(raw)
+    except OverflowError as exc:
+        raise ValidationError(f"{label} must be a finite non-negative number.") from exc
+    if not math.isfinite(value) or value < 0.0:
+        raise ValidationError(f"{label} must be a finite non-negative number.")
+    return 0.0 if value == 0.0 else value
+
+
+def _parse_number_text(raw: str, default: float, label: str) -> float:
+    text = raw.strip()
+    if not text:
+        return default
+    if not NUMERIC_INPUT_PATTERN.match(text):
+        raise ValidationError(f"{label} must be a non-negative number.")
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValidationError(f"{label} must be a finite non-negative number.")
+    return 0.0 if value == 0.0 else value
+
+
+def _parse_number(raw: object, default: float, label: str) -> float:
+    if raw is None:
+        return default
+    if isinstance(raw, bool):
+        raise ValidationError(f"{label} must be a non-negative number.")
+    if isinstance(raw, (int, float)):
+        return _validate_numeric_value(raw, label)
+    if isinstance(raw, str):
+        return _parse_number_text(raw, default, label)
+    raise ValidationError(f"{label} must be a non-negative number.")
+
+
+def _parse_loan_term(raw: object) -> int:
+    if raw is None:
+        return ALLOWED_LOAN_TERMS[0]
+    if isinstance(raw, bool):
+        term: int | None = None
+    elif isinstance(raw, int):
+        term = raw
+    elif isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            return ALLOWED_LOAN_TERMS[0]
+        term = int(text) if text.isdigit() else None
+    else:
+        term = None
+
+    if term in ALLOWED_LOAN_TERMS:
+        return term
+    allowed = ", ".join(str(option) for option in ALLOWED_LOAN_TERMS)
+    raise ValidationError(f"Loan Term must be one of: {allowed}.")
+
+
+def _parse_assumptions(
+    data: Mapping[str, object],
+    defaults: FormDefaults,
+) -> LoanAssumptions:
+    down_payment_unit = _parse_enum(
+        data.get("down_payment_unit"),
+        DownPaymentUnit,
+        DownPaymentUnit.DOLLARS,
+        "Down payment unit must be 'dollars' or 'percent'.",
+    )
+    loan_type = _parse_enum(
+        data.get("loan_type"),
+        LoanType,
+        LoanType.CONVENTIONAL,
+        "Loan type must be 'conventional' or 'va'.",
+    )
+    down_payment_default = (
+        defaults.down_payment_percent
+        if down_payment_unit is DownPaymentUnit.PERCENT
+        else defaults.down_payment
+    )
+    pmi = (
+        _parse_number(data.get("pmi"), defaults.pmi, "Private Mortgage Insurance")
+        if loan_type.allows_pmi
+        else 0.0
+    )
+    return LoanAssumptions(
+        down_payment=_parse_number(
+            data.get("down_payment"), down_payment_default, "Down Payment"
+        ),
+        interest_rate=_parse_number(
+            data.get("interest_rate"), defaults.interest_rate, "Interest Rate"
+        ),
+        loan_term=float(_parse_loan_term(data.get("loan_term"))),
+        hoa_monthly=_parse_number(
+            data.get("hoa_monthly"), defaults.hoa_monthly, "Expected HOA"
+        ),
+        property_tax=_parse_number(
+            data.get("property_tax"), defaults.property_tax, "Property Tax Rate"
+        ),
+        house_insurance=_parse_number(
+            data.get("house_insurance"),
+            defaults.house_insurance,
+            "Homeowner's Insurance",
+        ),
+        pmi=pmi,
+        down_payment_unit=down_payment_unit,
+        loan_type=loan_type,
+    )
+
+
+def _run_calculation(
+    mode: CalculatorMode,
+    data: Mapping[str, object],
+    assumptions: LoanAssumptions,
+    defaults: FormDefaults,
+) -> MortgageResult:
+    try:
+        if mode is CalculatorMode.PAYMENT:
+            home_price = _parse_number(
+                data.get("home_price"), defaults.home_price, "Home Price"
+            )
+            return calculate_monthly_payment(home_price, assumptions)
+
+        monthly_payment = _parse_number(
+            data.get("monthly_payment"),
+            defaults.monthly_payment,
+            "Desired Monthly Payment",
+        )
+        return calculate_affordability(monthly_payment, assumptions)
+    except ValidationError:
+        raise
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+
+
+def _compute_down_payment_percent(
+    assumptions: LoanAssumptions,
+    home_price: int,
+) -> int | float | None:
+    if home_price == 0:
+        return None
+    if assumptions.down_payment_unit is DownPaymentUnit.PERCENT:
+        pct = assumptions.down_payment
+        return int(pct) if pct.is_integer() else pct
+    if assumptions.down_payment >= home_price:
+        return 100
+    return min(100, round(assumptions.down_payment / home_price * 100))
+
+
+def _evaluate_pmi_warning(
+    loan_type: LoanType,
+    down_payment_percent: int | float | None,
+    pmi: float,
+    result: MortgageResult,
+) -> str | None:
+    if (
+        not loan_type.allows_pmi
+        or result.home_price <= 0
+        or result.total_loan_principal <= 0
+        or down_payment_percent is None
+        or down_payment_percent >= RECOMMENDED_DOWN_PAYMENT_PERCENT
+        or pmi > 0
+    ):
+        return None
+    return PMI_WARNING_MESSAGE
+
+
+def calculate_payload(
+    data: Mapping[str, object],
+    defaults: FormDefaults = FormDefaults(),
+) -> CalculationPayload:
+    """Validate untrusted calculation inputs and return a serialized result."""
+    mode = _parse_enum(
+        data.get("mode"),
+        CalculatorMode,
+        CalculatorMode.AFFORDABILITY,
+        "Mode must be 'affordability' or 'payment'.",
+    )
+    assumptions = _parse_assumptions(data, defaults)
+    result = _run_calculation(mode, data, assumptions, defaults)
+    down_payment_percent = _compute_down_payment_percent(assumptions, result.home_price)
+    pmi_warning = _evaluate_pmi_warning(
+        loan_type=assumptions.loan_type,
+        down_payment_percent=down_payment_percent,
+        pmi=assumptions.pmi,
+        result=result,
+    )
+    return CalculationPayload(
+        mode=mode,
+        home_price=result.home_price,
+        monthly_payment=result.monthly_payment,
+        monthly_breakdown=result.monthly_breakdown,
+        total_loan_cost=result.total_loan_cost,
+        total_principal=result.total_loan_principal,
+        total_interest=result.total_loan_interest,
+        down_payment_percent=down_payment_percent,
+        pmi_warning=pmi_warning,
+        down_payment_unit=assumptions.down_payment_unit,
+        down_payment_amount=result.down_payment_amount,
+        loan_type=assumptions.loan_type,
+    )
+
+
+def load_guide(guide_path: Path = DEFAULT_GUIDE_PATH) -> str:
+    """Load the Markdown user guide, returning a fallback notice if missing."""
+    try:
+        return guide_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return MISSING_GUIDE_MESSAGE
 
 
 class AffordableWebApp:
-    """Routes UI pages and JSON actions against an AffordableController."""
+    """Stateless HTTP routes for the Affordable web application."""
 
-    def __init__(self, controller: AffordableController | None = None) -> None:
-        self.controller = controller or AffordableController()
-        self._lock = threading.Lock()
+    def __init__(
+        self,
+        guide_path: Path = DEFAULT_GUIDE_PATH,
+        defaults: FormDefaults | None = None,
+    ) -> None:
+        self.guide_path = guide_path
+        self.defaults = defaults or FormDefaults()
 
     def handle_request(
         self, method: str, path: str, body: bytes = b""
@@ -51,14 +363,8 @@ class AffordableWebApp:
         route = urlsplit(path).path
         if route == "/":
             return self._handle_index(method)
-        if route == "/api/state":
-            return self._handle_state(method)
         if route == "/api/calculate":
             return self._handle_calculate(method, body)
-        if route == "/api/reset":
-            return self._handle_reset(method, body)
-        if route == "/api/quit":
-            return self._handle_quit(method)
         return self._json_response(HTTPStatus.NOT_FOUND, {"error": "Not found."})
 
     def _handle_index(self, method: str) -> HttpResponse:
@@ -70,13 +376,6 @@ class AffordableWebApp:
             body=self.render_page().encode("utf-8"),
         )
 
-    def _handle_state(self, method: str) -> HttpResponse:
-        if method != "GET":
-            return self._method_not_allowed()
-        with self._lock:
-            payload = self.controller.current_state.to_dict()
-        return self._json_response(HTTPStatus.OK, payload)
-
     def _handle_calculate(self, method: str, body: bytes) -> HttpResponse:
         if method != "POST":
             return self._method_not_allowed()
@@ -86,53 +385,10 @@ class AffordableWebApp:
                 HTTPStatus.BAD_REQUEST, {"error": "Request body must be a JSON object."}
             )
         try:
-            inputs = FormInputs.from_mapping(raw)
-            with self._lock:
-                state = self.controller.calculate(inputs).to_dict()
+            payload = calculate_payload(raw, self.defaults).to_dict()
         except ValidationError as exc:
             return self._json_response(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-        return self._json_response(HTTPStatus.OK, state)
-
-    def _handle_reset(self, method: str, body: bytes) -> HttpResponse:
-        if method != "POST":
-            return self._method_not_allowed()
-        raw, error_response = self._parse_json_object(body)
-        if error_response is not None or raw is None:
-            return error_response or self._json_response(
-                HTTPStatus.BAD_REQUEST, {"error": "Request body must be a JSON object."}
-            )
-        try:
-            target_mode = (
-                self.controller.parse_mode(raw["mode"]) if "mode" in raw else None
-            )
-            target_unit = (
-                self.controller.parse_down_payment_unit(raw["down_payment_unit"])
-                if "down_payment_unit" in raw
-                else None
-            )
-            target_loan_type = (
-                self.controller.parse_loan_type(raw["loan_type"])
-                if "loan_type" in raw
-                else None
-            )
-            with self._lock:
-                state = self.controller.reset(
-                    mode=target_mode,
-                    down_payment_unit=target_unit,
-                    loan_type=target_loan_type,
-                ).to_dict()
-        except ValidationError as exc:
-            return self._json_response(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-        return self._json_response(HTTPStatus.OK, state)
-
-    def _handle_quit(self, method: str) -> HttpResponse:
-        if method != "POST":
-            return self._method_not_allowed()
-        return self._json_response(
-            HTTPStatus.OK,
-            {"status": "closing"},
-            should_shutdown=True,
-        )
+        return self._json_response(HTTPStatus.OK, payload)
 
     def _parse_json_object(
         self, body: bytes
@@ -160,14 +416,13 @@ class AffordableWebApp:
         return raw, None
 
     def render_page(self) -> str:
-        guide_html = render_markdown(self.controller.load_guide())
-        defaults = self.controller.defaults
+        guide_html = render_markdown(load_guide(self.guide_path))
         term_options = "\n".join(
             f'<option value="{term}">{term}</option>' for term in ALLOWED_LOAN_TERMS
         )
         return _build_html_document(
             title=APP_TITLE,
-            defaults=defaults,
+            defaults=self.defaults,
             term_options=term_options,
             guide_html=guide_html,
         )
@@ -176,13 +431,11 @@ class AffordableWebApp:
     def _json_response(
         status: int,
         payload: dict[str, object],
-        should_shutdown: bool = False,
     ) -> HttpResponse:
         return HttpResponse(
             status=status,
             content_type="application/json; charset=utf-8",
             body=json.dumps(payload).encode("utf-8"),
-            should_shutdown=should_shutdown,
         )
 
     @classmethod
@@ -232,9 +485,6 @@ def _make_handler(app: AffordableWebApp) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             self.wfile.write(response.body)
 
-            if response.should_shutdown:
-                threading.Thread(target=self.server.shutdown, daemon=True).start()
-
         def log_message(self, format: str, *args: object) -> None:
             del format, args
 
@@ -242,29 +492,24 @@ def _make_handler(app: AffordableWebApp) -> type[BaseHTTPRequestHandler]:
 
 
 def create_server(
-    host: str = "127.0.0.1",
-    port: int = 0,
+    host: str = DEFAULT_HOST,
+    port: int = DEFAULT_PORT,
     app: AffordableWebApp | None = None,
 ) -> ThreadingHTTPServer:
-    """Create a loopback HTTP server bound to host and port."""
+    """Create an HTTP server bound to host and port."""
     web_app = app or AffordableWebApp()
     return ThreadingHTTPServer((host, port), _make_handler(web_app))
 
 
 def run_app(
-    host: str = "127.0.0.1",
-    port: int = 0,
-    open_browser: bool = True,
+    host: str = DEFAULT_HOST,
+    port: int = DEFAULT_PORT,
 ) -> None:
-    """Start the local Affordable server and open it in the default browser."""
+    """Start the Affordable web server."""
     server = create_server(host=host, port=port)
     bound_host, bound_port = server.server_address[:2]
-    url = f"http://{bound_host}:{bound_port}/"
-    print(f"{APP_TITLE} running at {url}")
-    print("Press Ctrl+C or select Quit in the sidebar to stop.")
-
-    if open_browser:
-        threading.Timer(0.15, webbrowser.open, args=(url,)).start()
+    print(f"{APP_TITLE} running at http://{bound_host}:{bound_port}/", flush=True)
+    print("Press Ctrl+C to stop.", flush=True)
 
     try:
         server.serve_forever()
@@ -746,15 +991,6 @@ def _build_html_document(
       font-size: 0.9em;
     }}
     .guide-card a {{ color: var(--blue); }}
-    .closed-screen {{
-      max-width: 480px;
-      margin: 80px auto;
-      padding: 28px;
-      text-align: center;
-      background: var(--surface-bg);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-    }}
     @media (max-width: 720px) {{
       .shell {{ grid-template-columns: 1fr; }}
       .sidebar {{
@@ -804,7 +1040,7 @@ def _build_html_document(
   </style>
 </head>
 <body>
-  <div id="appShell" class="shell">
+  <div class="shell">
     <aside class="sidebar">
       <div class="brand">
         <svg class="brand-icon" width="64" height="64" viewBox="0 0 64 64" fill="none"
@@ -824,7 +1060,6 @@ def _build_html_document(
                 aria-current="page">Calculator</button>
         <button id="guideNavButton" type="button" class="nav-button">Guide</button>
       </nav>
-      <button id="quitButton" type="button" class="nav-button">Quit</button>
     </aside>
 
     <div class="main">
@@ -971,11 +1206,6 @@ def _build_html_document(
     </div>
   </div>
 
-  <div id="closedScreen" class="closed-screen hidden">
-    <h2>{escaped_title} stopped</h2>
-    <p>The local Python server has shut down. You can close this browser tab.</p>
-  </div>
-
   <script>
     const form = document.getElementById("calculatorForm");
     const formFields = document.getElementById("calculatorFormFields");
@@ -989,7 +1219,6 @@ def _build_html_document(
     const guidePage = document.getElementById("guidePage");
     const calculatorNavButton = document.getElementById("calculatorNavButton");
     const guideNavButton = document.getElementById("guideNavButton");
-    const quitButton = document.getElementById("quitButton");
     const resetButton = document.getElementById("resetButton");
     const heroLabel = document.getElementById("heroLabel");
     const heroValue = document.getElementById("heroValue");
@@ -1416,11 +1645,11 @@ def _build_html_document(
         }}
         renderState(data);
       }} catch (_err) {{
-        showError("Unable to reach the local Affordable server.");
+        showError("Unable to reach the Affordable server.");
       }}
     }});
 
-    resetButton.addEventListener("click", async () => {{
+    resetButton.addEventListener("click", () => {{
       showError("");
       showPmiNotice("");
       pmiNoticeDismissed = false;
@@ -1436,33 +1665,7 @@ def _build_html_document(
       applyModeUi(activeMode);
       applyDownPaymentUnitUi(activeDownPaymentUnit);
       applyLoanTypeUi(activeLoanType);
-      try {{
-        const response = await fetch("/api/reset", {{
-          method: "POST",
-          headers: {{ "Content-Type": "application/json" }},
-          body: JSON.stringify({{
-            mode: activeMode,
-            down_payment_unit: activeDownPaymentUnit,
-            loan_type: activeLoanType,
-          }}),
-        }});
-        if (response.ok) {{
-          renderState(await response.json());
-          return;
-        }}
-        clearSummary();
-      }} catch (_err) {{
-        clearSummary();
-      }}
-    }});
-
-    quitButton.addEventListener("click", async () => {{
-      try {{
-        await fetch("/api/quit", {{ method: "POST" }});
-      }} finally {{
-        document.getElementById("appShell").classList.add("hidden");
-        document.getElementById("closedScreen").classList.remove("hidden");
-      }}
+      clearSummary();
     }});
   </script>
 </body>
