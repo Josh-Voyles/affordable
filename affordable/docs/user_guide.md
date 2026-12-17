@@ -6,7 +6,7 @@ Affordable is a dual-mode mortgage calculator built with Python's standard libra
 
 ## About Affordable
 
-Affordable runs as a web application with no external packages required. Open it in your web browser, choose a mode at the top of the calculator card, enter your target monthly payment or home price along with loan assumptions, and select **Calculate**. The summary panel updates with your estimate, complementary down payment summary (percentage in `$` mode or dollar amount in `%` mode), a color-coded monthly breakdown bar (`P&I`, `Tax`, `Insurance`, `HOA`, `PMI`) with whole-dollar and percentage shares, total loan cost, principal, total interest, and a lifetime principal-versus-interest split bar. For financed loans, a **Loan Amortization** card appears below the workspace with a balance and equity graph, key payoff milestones, an optional extra monthly principal simulator, and a collapsible **Amortization Schedule**.
+Affordable runs as a web application with no external packages required. Open it in your web browser to see a live default estimate across both the summary panel and the **Loan Amortization** section, then choose a mode at the top of the calculator card, enter your target monthly payment or home price along with loan assumptions, and select **Calculate**. The summary panel updates in place with your estimate, complementary down payment summary (percentage in `$` mode or dollar amount in `%` mode), a color-coded monthly breakdown bar (`P&I`, `Tax`, `Insurance`, `HOA`, `PMI`) with whole-dollar and percentage shares, total loan cost, principal, total interest, and a lifetime principal-versus-interest split bar. Below the workspace, the **Loan Amortization** card updates in place with a balance and equity graph, key payoff milestones, an optional extra monthly principal simulator, and a collapsible **Amortization Schedule**.
 
 ## Usage
 
@@ -17,7 +17,7 @@ Affordable runs as a web application with no external packages required. Open it
 - **Find Home Price / Find Monthly Payment**: Switch between reverse affordability mode and standard monthly payment mode while keeping shared loan inputs, your selected loan type, and your selected down payment unit.
 - **Loan Type `Conventional` / `VA` toggle**: Switch between a conventional loan and a VA loan. Selecting **VA** disables the PMI input (preserving any entered conventional PMI rate if you switch back) and suppresses PMI charges and PMI notices.
 - **Down Payment `$` / `%` toggle**: Switch between entering a fixed dollar down payment or a percentage of the home price. Each unit keeps its own draft value while you compare options.
-- **Reset**: Clear all inputs, reset results to `$0`, hide post-calculation panels, and stay in the active mode, loan type, and down payment unit.
+- **Reset**: Clear all inputs, reset results to `$0` in place without collapsing panels, and stay in the active mode, loan type, and down payment unit.
 - **Calculate**: Compute your home price or monthly payment estimate, visual cost breakdowns, and loan amortization timeline.
 - **Loan Amortization graph**: Hover, tap, or use the left and right arrow keys (`Home` and `End` jump to Year 0 or payoff) to inspect remaining balance, equity, and cumulative interest for any year.
 - **Extra Monthly Principal**: Inside the **Loan Amortization** card, enter an optional extra monthly dollar amount toward principal and select **Apply** to compare interest saved, time saved, accelerated balance, and earlier PMI drop-off without changing your base qualifying payment or maximum home price. Select **Clear** to return to the baseline schedule.
@@ -47,11 +47,11 @@ Shared loan assumptions (persist when switching modes):
 
 ## Step-by-Step Guide
 
-1. Open Affordable. The **Calculator** view loads in **Find Home Price** mode with Loan Type set to **Conventional** and Down Payment set to `$` by default.
+1. Open Affordable. The **Calculator** view loads in **Find Home Price** mode with Loan Type set to **Conventional**, Down Payment set to `$`, and default assumptions pre-calculated in place.
 2. Select **Find Home Price** to estimate maximum home price from a monthly budget, or **Find Monthly Payment** to estimate monthly cost from a home price.
 3. Choose **Conventional** or **VA** for Loan Type, then enter your desired monthly payment or home price along with your down payment (choosing `$` or `%`), interest rate, loan term, HOA fee, property tax rate, PMI rate (for conventional loans), and homeowner's insurance rate, or leave fields blank to use defaults.
-4. Select **Calculate**. The summary panel updates with your headline estimate, down payment percentage or dollar amount, proportional monthly cost bar, total loan cost, principal, interest, and lifetime principal-versus-interest bar. On conventional loans with less than 20% down and `0%` PMI, an inline PMI notice appears in the summary panel with a quick **Use VA Loan** action and a dismiss button.
-5. Review the **Loan Amortization** card below the workspace for any financed loan. Inspect individual years on the graph, review key milestones (including 80% and 78% LTV PMI drop-off dates when conventional PMI is active), optionally apply an **Extra Monthly Principal** payment, or expand **Amortization Schedule** to browse **Yearly** and **Monthly** rows.
+4. Select **Calculate**. The summary panel updates smoothly in place with your headline estimate, down payment percentage or dollar amount, proportional monthly cost bar, total loan cost, principal, interest, and lifetime principal-versus-interest bar. On conventional loans with less than 20% down and `0%` PMI, an inline PMI notice swaps into the summary footer with a one-click **Use VA Loan** action and a dismiss button.
+5. Review the **Loan Amortization** card below the workspace for any financed loan. Inspect individual years on the graph, review key milestones (including 80% and 78% LTV PMI drop-off dates beneath the chart when conventional PMI is active), optionally apply an **Extra Monthly Principal** payment, or expand **Amortization Schedule** to browse **Yearly** and **Monthly** rows.
 6. Select **Reset** to clear all inputs and start over in the active mode, loan type, and down payment unit.
 7. Select **Guide** to open this user guide inside the application.
 

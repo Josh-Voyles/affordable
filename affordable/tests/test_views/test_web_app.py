@@ -21,6 +21,7 @@ from views.web_app import (
     PMI_WARNING_MESSAGE,
     ValidationError,
     _make_handler,
+    _serialize_inline_json,
     calculate_payload,
     load_guide,
 )
@@ -922,6 +923,60 @@ class TestAffordableWebApp(unittest.TestCase):
         self.assertEqual(va_status, HTTPStatus.OK)
         va_amort = cast(dict[str, Any], va_state["amortization"])
         self.assertIsNone(va_amort["pmi_dropoff"])
+
+    def test_index_renders_static_zero_shift_layout_and_initial_state(self) -> None:
+        response = self.app.handle_request("GET", "/")
+        self.assertEqual(response.status, HTTPStatus.OK)
+        page = response.body.decode("utf-8")
+
+        self.assertIn("scrollbar-gutter: stable;", page)
+        self.assertIn("animation-duration: 0.001ms !important;", page)
+        self.assertIn("transition-delay: 0s !important;", page)
+        self.assertIn('id="monthlyBreakdown" class="monthly-breakdown"', page)
+        self.assertIn('id="loanSplitWrap" class="loan-split"', page)
+        self.assertIn('id="amortizationCard" class="card results-card"', page)
+        self.assertIn('id="extraSavingsSummary" class="stat-strip savings-strip is-idle"', page)
+        self.assertIn('id="clearExtraButton" type="button"', page)
+        self.assertNotIn('id="clearExtraButton" type="button"\n                          class="btn btn-secondary hidden"', page)
+        self.assertIn('id="pmiDropoffBanner" class="callout callout-info milestone-banner is-neutral"', page)
+        self.assertIn('id="accelLegendItem" class="chart-legend-item is-inactive"', page)
+        self.assertIn('id="scheduleSeriesSwitch" class="seg-control schedule-toggle"', page)
+        self.assertIn('id="jumpToSummaryBtn"', page)
+        self.assertIn('id="amortGridLayer"', page)
+        self.assertIn('id="amortBaseSeriesLayer"', page)
+        self.assertIn('id="amortAccelSeriesLayer"', page)
+        self.assertIn('id="amortCursorLayer"', page)
+        self.assertIn('role="region" aria-label="PMI notice" aria-hidden="true" inert', page)
+        self.assertIn(f'<span id="pmiNoticeMessage">{PMI_WARNING_MESSAGE}</span>', page)
+
+        calc_btn_pos = page.index('id="calculateButton"')
+        err_banner_pos = page.index('id="errorBanner"')
+        self.assertLess(calc_btn_pos, err_banner_pos)
+
+        amort_ws_pos = page.index('class="amort-workspace"')
+        pmi_dropoff_pos = page.index('id="pmiDropoffBanner"')
+        schedule_pos = page.index('id="scheduleDetails"')
+        self.assertLess(amort_ws_pos, pmi_dropoff_pos)
+        self.assertLess(pmi_dropoff_pos, schedule_pos)
+
+        initial_marker = "const INITIAL_STATE = "
+        start = page.index(initial_marker) + len(initial_marker)
+        end = page.index(";", start)
+        embedded_initial = json.loads(page[start:end])
+        self.assertEqual(
+            embedded_initial,
+            calculate_payload({}, self.app.defaults).to_dict(),
+        )
+
+    def test_serialize_inline_json_escapes_script_breakout_characters(self) -> None:
+        encoded = _serialize_inline_json({"msg": "</script>&<>\u2028\u2029"})
+        self.assertNotIn("</script>", encoded)
+        self.assertNotIn("<", encoded)
+        self.assertNotIn(">", encoded)
+        self.assertNotIn("&", encoded)
+        self.assertNotIn("\u2028", encoded)
+        self.assertNotIn("\u2029", encoded)
+        self.assertEqual(json.loads(encoded), {"msg": "</script>&<>\u2028\u2029"})
 
 
 if __name__ == "__main__":
