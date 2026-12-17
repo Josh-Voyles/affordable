@@ -1,75 +1,62 @@
-## Contributing to Home-Choice-Pro
+# Contributing to Affordable
 
-Create a copy of the repository on your local machine via terminal:
+## Local Setup
 
-```bash
-cd Desktop  # if wanting folder on desktop
+Affordable uses only the Python standard library. You do not need to install external packages to run the app or its test suite.
 
-git clone https://github.com/Josh-Voyles/Home-Choice-Pro
-
-cd Home-Choice-Pro
-```
-
-Set up your virtual environment
+1. Clone the repository:
 
 ```bash
-python3 -m venv venv  # macOs/Linux install virtual environment
-
-cd venv
-
-source bin/activate
-
-cd ..
-
-pip install -r requirements.txt
+git clone https://github.com/Josh-Voyles/affordable
+cd affordable
 ```
 
-Before creating a new branch, ALWAYS ensure latest development branch
+2. Pull the latest `develop` branch before starting work:
 
 ```bash
 git pull origin develop
 ```
 
-Create issue on Github for new feature or bug OR take note of issue number
+3. Create a branch for your issue:
 
 ```bash
-git branch feature-or-bugfix-name
-
-git checkout feature-or-bugfix-name
-
-# open project in your editor
-# for example VS Code
-code .
+git checkout -b feature-or-bugfix-name
 ```
 
-Again, make sure you're working on a specific issue
+## Running Locally
 
-Once you're done with your edits, save and add changes to staging
-
-For example, if working on README.md file
+Start the application:
 
 ```bash
-git add README.md
+python3 affordable/main.py
 ```
 
-Now commit your changes
+Run the test suite:
 
 ```bash
+python3 -m unittest discover -s affordable/tests -t affordable
+```
+
+## Submitting Changes
+
+1. Stage and commit your changes:
+
+```bash
+git add <files>
 git commit -m "See: #<issue_number> <your_commit_message>"
 ```
 
-Now let's push your branch to Github
+2. Push your branch to GitHub:
 
 ```bash
 git push origin feature-or-bugfix-name
 ```
 
-Head to the Github project, and open new pull request to develop branch
+3. Open a pull request targeting the `develop` branch.
 
-After the project has been merged, make sure you delete your local repository that you pushed.
+4. After your pull request merges, delete your local feature branch:
 
 ```bash
-git checkout develop  # switch to develop branch first
-
+git checkout develop
 git branch -D feature-or-bugfix-name
 ```
