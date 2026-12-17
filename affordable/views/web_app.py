@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 import html
 from http import HTTPStatus
@@ -15,13 +15,17 @@ from typing import Mapping, TypeVar
 from urllib.parse import urlsplit
 
 from models.affordability_calculator import (
+    AmortizationSchedule,
     CalculatorMode,
     DownPaymentUnit,
     LoanAssumptions,
     LoanType,
+    MonthlyBreakdownShares,
     MortgageResult,
     RoundedMonthlyBreakdown,
     calculate_affordability,
+    calculate_amortization_schedule,
+    calculate_monthly_breakdown_shares,
     calculate_monthly_payment,
 )
 from views.markdown_renderer import render_markdown
@@ -54,7 +58,7 @@ class FormDefaults:
     """Placeholder default values applied when an input field is left blank."""
 
     monthly_payment: float = 3000.0
-    down_payment: float = 85000.0
+    down_payment: float = 0.0
     interest_rate: float = 6.125
     loan_term: int = 30
     hoa_monthly: float = 350.0
@@ -62,7 +66,7 @@ class FormDefaults:
     pmi: float = 0.0
     house_insurance: float = 0.74
     home_price: float = 425000.0
-    down_payment_percent: float = 20.0
+    down_payment_percent: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -81,6 +85,10 @@ class CalculationPayload:
     down_payment_unit: DownPaymentUnit
     down_payment_amount: int
     loan_type: LoanType
+    monthly_breakdown_shares: MonthlyBreakdownShares = field(
+        default_factory=MonthlyBreakdownShares
+    )
+    amortization: AmortizationSchedule | None = None
 
     @property
     def down_payment_label(self) -> str:
@@ -96,6 +104,7 @@ class CalculationPayload:
             "home_price": self.home_price,
             "monthly_payment": self.monthly_payment,
             "monthly_breakdown": self.monthly_breakdown.to_dict(),
+            "monthly_breakdown_shares": self.monthly_breakdown_shares.to_dict(),
             "total_loan_cost": self.total_loan_cost,
             "total_principal": self.total_principal,
             "total_interest": self.total_interest,
@@ -105,6 +114,7 @@ class CalculationPayload:
             "down_payment_unit": self.down_payment_unit.value,
             "down_payment_amount": self.down_payment_amount,
             "loan_type": self.loan_type.value,
+            "amortization": self.amortization.to_dict() if self.amortization else None,
         }
 
 
@@ -314,7 +324,23 @@ def calculate_payload(
         "Mode must be 'affordability' or 'payment'.",
     )
     assumptions = _parse_assumptions(data, defaults)
+    extra_monthly_principal = _parse_number(
+        data.get("extra_monthly_principal"),
+        0.0,
+        "Extra Monthly Principal",
+    )
     result = _run_calculation(mode, data, assumptions, defaults)
+    try:
+        amortization = calculate_amortization_schedule(
+            result,
+            assumptions,
+            extra_monthly_principal=extra_monthly_principal,
+        )
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+    monthly_breakdown_shares = calculate_monthly_breakdown_shares(
+        result.monthly_breakdown
+    )
     down_payment_percent = _compute_down_payment_percent(assumptions, result.home_price)
     pmi_warning = _evaluate_pmi_warning(
         loan_type=assumptions.loan_type,
@@ -327,6 +353,7 @@ def calculate_payload(
         home_price=result.home_price,
         monthly_payment=result.monthly_payment,
         monthly_breakdown=result.monthly_breakdown,
+        monthly_breakdown_shares=monthly_breakdown_shares,
         total_loan_cost=result.total_loan_cost,
         total_principal=result.total_loan_principal,
         total_interest=result.total_loan_interest,
@@ -335,6 +362,7 @@ def calculate_payload(
         down_payment_unit=assumptions.down_payment_unit,
         down_payment_amount=result.down_payment_amount,
         loan_type=assumptions.loan_type,
+        amortization=amortization,
     )
 
 
@@ -563,6 +591,8 @@ def _build_html_document(
       --accent-dark: #92332c;
       --green: #1f7a3e;
       --blue: #1c71d8;
+      --teal: #0f766e;
+      --amber: #b45309;
       --red: #d92d20;
     }}
     * {{ box-sizing: border-box; }}
@@ -678,11 +708,68 @@ def _build_html_document(
       font-variant-numeric: tabular-nums;
     }}
     .monthly-breakdown {{
+      max-width: 540px;
+      margin: 0 auto 14px;
       text-align: center;
-      font-size: 0.88rem;
-      color: var(--muted);
       font-variant-numeric: tabular-nums;
-      margin: -4px 0 14px;
+    }}
+    .breakdown-context {{
+      font-size: 0.84rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }}
+    .stacked-bar {{
+      display: flex;
+      gap: 2px;
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: #ecece6;
+    }}
+    .stacked-bar-slim {{
+      max-width: 440px;
+      height: 6px;
+      margin: 0 auto 6px;
+    }}
+    .stacked-segment {{
+      min-width: 3px;
+      height: 100%;
+    }}
+    .breakdown-legend {{
+      list-style: none;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px 14px;
+      margin: 8px 0 0;
+      padding: 0;
+      font-size: 0.84rem;
+      color: var(--text);
+    }}
+    .breakdown-legend li {{
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+    }}
+    .swatch {{
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }}
+    .swatch-line {{
+      display: inline-block;
+      width: 16px;
+      height: 0;
+      border-top: 2.5px solid var(--text);
+      flex-shrink: 0;
+    }}
+    .swatch-dashed {{
+      border-top-style: dashed;
+      border-top-color: var(--blue);
     }}
     .summary-metrics {{
       display: grid;
@@ -690,6 +777,16 @@ def _build_html_document(
       justify-content: center;
       gap: 12px 24px;
       text-align: center;
+    }}
+    .loan-split {{
+      max-width: 440px;
+      margin: 12px auto 0;
+      text-align: center;
+    }}
+    .loan-split-caption {{
+      font-size: 0.82rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
     }}
     .metric-label {{
       font-size: 0.9rem;
@@ -991,6 +1088,255 @@ def _build_html_document(
       font-size: 0.9em;
     }}
     .guide-card a {{ color: var(--blue); }}
+    .results-card {{
+      background: var(--surface-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 24px 28px;
+      margin-top: 20px;
+    }}
+    .results-header {{
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-bottom: 14px;
+    }}
+    .results-title {{
+      margin: 0;
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: var(--text);
+    }}
+    .results-subtitle {{
+      font-size: 0.88rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }}
+    .milestone-banner {{
+      margin-bottom: 14px;
+      padding: 9px 12px;
+      border-radius: 6px;
+      background: #f8f7f3;
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      font-size: 0.86rem;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }}
+    .chart-legend {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 16px;
+      margin-bottom: 8px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }}
+    .chart-legend-item {{
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }}
+    .chart-readout {{
+      padding: 7px 11px;
+      margin-bottom: 8px;
+      border-radius: 6px;
+      background: #f8f7f3;
+      border: 1px solid #e6e5de;
+      font-size: 0.85rem;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }}
+    .chart-wrap {{
+      width: 100%;
+      margin-bottom: 16px;
+    }}
+    .amort-svg {{
+      display: block;
+      width: 100%;
+      height: auto;
+      cursor: crosshair;
+      border-radius: 6px;
+      touch-action: pan-y;
+    }}
+    .amort-svg:focus-visible {{
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }}
+    .extra-payment-section {{
+      border-top: 1px solid var(--border);
+      padding-top: 16px;
+      margin-top: 4px;
+    }}
+    .extra-payment-bar {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }}
+    .extra-payment-bar label {{
+      font-weight: 500;
+      font-size: 0.92rem;
+    }}
+    .extra-input-group {{
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }}
+    .extra-payment-bar input {{
+      width: 120px;
+      height: 34px;
+      padding: 5px 10px;
+      border: 1px solid #c5c5bc;
+      border-radius: 6px;
+      font-size: 0.92rem;
+      text-align: right;
+      background: #fff;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }}
+    .extra-payment-bar input:focus {{
+      outline: 2px solid rgba(177, 65, 56, 0.25);
+      border-color: var(--accent);
+    }}
+    .btn-compact {{
+      width: auto;
+      height: 34px;
+      padding: 0 14px;
+      font-size: 0.88rem;
+    }}
+    .extra-error {{
+      margin: 10px 0 0;
+      max-width: none;
+    }}
+    .savings-grid {{
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: #f8f7f3;
+      border: 1px solid #e6e5de;
+      text-align: center;
+    }}
+    .savings-label {{
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--muted);
+    }}
+    .savings-value {{
+      font-size: 1.05rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      margin-top: 2px;
+    }}
+    .savings-sub {{
+      font-size: 0.78rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      margin-top: 1px;
+    }}
+    .savings-green {{ color: var(--green); }}
+    .savings-blue {{ color: var(--blue); }}
+    .schedule-details {{
+      border-top: 1px solid var(--border);
+      margin-top: 16px;
+      padding-top: 14px;
+    }}
+    .schedule-summary {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.94rem;
+      color: var(--text);
+      list-style: none;
+      padding: 2px 0;
+    }}
+    .schedule-summary::-webkit-details-marker {{
+      display: none;
+    }}
+    .schedule-summary::before {{
+      content: "\\25B8";
+      display: inline-block;
+      margin-right: 6px;
+      color: var(--accent);
+      transition: transform 0.15s ease;
+    }}
+    .schedule-details[open] .schedule-summary::before {{
+      transform: rotate(90deg);
+    }}
+    .schedule-summary:focus-visible {{
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+      border-radius: 4px;
+    }}
+    .schedule-summary-left {{
+      display: inline-flex;
+      align-items: center;
+    }}
+    .schedule-meta {{
+      font-weight: 400;
+      font-size: 0.84rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }}
+    .schedule-body {{
+      margin-top: 12px;
+    }}
+    .schedule-controls {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }}
+    .schedule-toggle {{
+      width: 176px;
+      height: 32px;
+    }}
+    .schedule-table-wrap {{
+      max-height: 340px;
+      overflow: auto;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }}
+    .schedule-table {{
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.86rem;
+      font-variant-numeric: tabular-nums;
+    }}
+    .schedule-table thead th {{
+      position: sticky;
+      top: 0;
+      background: #f4f4ef;
+      color: var(--text);
+      font-weight: 600;
+      text-align: right;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }}
+    .schedule-table thead th:first-child,
+    .schedule-table tbody td:first-child {{
+      text-align: left;
+    }}
+    .schedule-table tbody td {{
+      text-align: right;
+      padding: 7px 10px;
+      border-bottom: 1px solid #efefe9;
+      white-space: nowrap;
+    }}
+    .schedule-table tbody tr:nth-child(even) {{
+      background: #fafaf7;
+    }}
+    .schedule-table tbody tr:last-child td {{
+      border-bottom: none;
+    }}
     @media (max-width: 720px) {{
       .shell {{ grid-template-columns: 1fr; }}
       .sidebar {{
@@ -1013,7 +1359,10 @@ def _build_html_document(
       }}
       .content {{ padding: 18px 14px 28px; }}
       .form-card {{ padding: 20px 16px; }}
+      .results-card {{ padding: 18px 16px; }}
       .guide-card {{ padding: 20px 18px; }}
+      .savings-grid {{ grid-template-columns: 1fr; text-align: left; gap: 8px; }}
+      .schedule-summary {{ flex-direction: column; align-items: flex-start; gap: 2px; }}
       .mode-toggle {{ max-width: 380px; }}
       .form-grid {{ grid-template-columns: 1fr 124px 68px; gap: 12px 10px; }}
       .loan-type-toggle {{ grid-column: 2 / -1; }}
@@ -1036,6 +1385,10 @@ def _build_html_document(
         font-size: 0.84rem;
       }}
       .form-grid {{ grid-template-columns: 1fr 104px 64px; }}
+      .breakdown-legend {{ gap: 4px 10px; font-size: 0.8rem; }}
+      .schedule-table {{ font-size: 0.79rem; }}
+      .schedule-table thead th,
+      .schedule-table tbody td {{ padding: 6px 7px; }}
     }}
   </style>
 </head>
@@ -1071,7 +1424,11 @@ def _build_html_document(
           </div>
           <div id="downPaymentHeader" class="down-payment-note">-</div>
         </div>
-        <div id="monthlyBreakdown" class="monthly-breakdown hidden"></div>
+        <div id="monthlyBreakdown" class="monthly-breakdown hidden">
+          <div id="monthlyBreakdownContext" class="breakdown-context"></div>
+          <div id="monthlyBreakdownBar" class="stacked-bar" aria-hidden="true"></div>
+          <ul id="monthlyBreakdownLegend" class="breakdown-legend"></ul>
+        </div>
         <div class="summary-metrics">
           <div>
             <div class="metric-label">Total Cost</div>
@@ -1085,6 +1442,10 @@ def _build_html_document(
             <div class="metric-label">Interest</div>
             <div id="interest" class="metric-value metric-interest">$0</div>
           </div>
+        </div>
+        <div id="loanSplitWrap" class="loan-split hidden">
+          <div id="loanSplitBar" class="stacked-bar stacked-bar-slim" aria-hidden="true"></div>
+          <div id="loanSplitCaption" class="loan-split-caption"></div>
         </div>
       </header>
 
@@ -1195,6 +1556,114 @@ def _build_html_document(
               <button id="calculateButton" type="submit" class="btn btn-primary">Calculate</button>
             </div>
           </form>
+
+          <section id="amortizationCard" class="results-card hidden"
+                   aria-labelledby="amortizationHeading">
+            <div class="results-header">
+              <h2 id="amortizationHeading" class="results-title">Loan Amortization</h2>
+              <div id="amortizationSubtitle" class="results-subtitle"></div>
+            </div>
+            <div id="pmiDropoffBanner" class="milestone-banner hidden"></div>
+            <div class="chart-legend" aria-hidden="true">
+              <span class="chart-legend-item">
+                <span class="swatch-line" style="border-top-color: #1f2428;"></span>Remaining Balance
+              </span>
+              <span class="chart-legend-item">
+                <span class="swatch-line" style="border-top-color: #1f7a3e;"></span>Cumulative Principal
+              </span>
+              <span class="chart-legend-item">
+                <span class="swatch-line" style="border-top-color: #d92d20;"></span>Cumulative Interest
+              </span>
+              <span id="accelLegendItem" class="chart-legend-item hidden">
+                <span class="swatch-line swatch-dashed"></span>With Extra Principal
+              </span>
+            </div>
+            <div id="amortReadout" class="chart-readout"></div>
+            <div class="chart-wrap">
+              <svg id="amortizationChart" class="amort-svg" viewBox="0 0 640 230"
+                   role="img" tabindex="0"
+                   aria-labelledby="amortChartTitle amortChartDesc">
+                <title id="amortChartTitle">Loan amortization over time</title>
+                <desc id="amortChartDesc"></desc>
+                <g id="amortChartBody"></g>
+              </svg>
+            </div>
+
+            <div class="extra-payment-section">
+              <form id="extraPaymentForm" class="extra-payment-bar" novalidate>
+                <label for="extraMonthlyPrincipal">Extra Monthly Principal:</label>
+                <div class="extra-input-group">
+                  <input id="extraMonthlyPrincipal" name="extra_monthly_principal"
+                         type="text" inputmode="decimal" placeholder="0" autocomplete="off">
+                  <span class="unit">$/mo</span>
+                </div>
+                <button id="applyExtraButton" type="submit"
+                        class="btn btn-compact btn-primary">Apply</button>
+                <button id="clearExtraButton" type="button"
+                        class="btn btn-compact hidden">Clear</button>
+              </form>
+              <div id="extraPaymentError" class="error-banner extra-error hidden" role="alert"></div>
+              <div id="extraSavingsSummary" class="savings-grid hidden">
+                <div>
+                  <div class="savings-label">Interest Saved</div>
+                  <div id="extraInterestSaved" class="savings-value savings-green">$0</div>
+                  <div id="extraTotalInterestNote" class="savings-sub"></div>
+                </div>
+                <div>
+                  <div class="savings-label">Time Saved</div>
+                  <div id="extraTimeSaved" class="savings-value savings-blue">-</div>
+                  <div id="extraPayoffNote" class="savings-sub"></div>
+                </div>
+                <div>
+                  <div class="savings-label">Monthly Outflow</div>
+                  <div id="extraMonthlyOutflow" class="savings-value">$0/mo</div>
+                  <div id="extraOutflowNote" class="savings-sub"></div>
+                </div>
+              </div>
+              <div id="amortStatusAnnouncer" class="sr-only" role="status"
+                   aria-live="polite" aria-atomic="true"></div>
+            </div>
+
+            <details id="scheduleDetails" class="schedule-details">
+              <summary class="schedule-summary">
+                <span class="schedule-summary-left">Amortization Schedule</span>
+                <span id="scheduleMeta" class="schedule-meta"></span>
+              </summary>
+              <div class="schedule-body">
+                <div class="schedule-controls">
+                  <div id="scheduleGranularitySwitch" class="unit-toggle schedule-toggle"
+                       role="radiogroup" aria-label="Schedule interval">
+                    <button type="button" role="radio" class="unit-option active"
+                            data-granularity="yearly" aria-checked="true" tabindex="0">Yearly</button>
+                    <button type="button" role="radio" class="unit-option"
+                            data-granularity="monthly" aria-checked="false" tabindex="-1">Monthly</button>
+                  </div>
+                  <div id="scheduleSeriesSwitch" class="unit-toggle schedule-toggle hidden"
+                       role="radiogroup" aria-label="Schedule series">
+                    <button type="button" role="radio" class="unit-option active"
+                            data-series="accelerated" aria-checked="true" tabindex="0">With Extra</button>
+                    <button type="button" role="radio" class="unit-option"
+                            data-series="baseline" aria-checked="false" tabindex="-1">Baseline</button>
+                  </div>
+                </div>
+                <div class="schedule-table-wrap">
+                  <table class="schedule-table">
+                    <caption id="scheduleCaption" class="sr-only">Yearly amortization schedule</caption>
+                    <thead>
+                      <tr>
+                        <th id="schedulePeriodHeader" scope="col">Year</th>
+                        <th scope="col">Principal</th>
+                        <th scope="col">Interest</th>
+                        <th scope="col">Ending Balance</th>
+                        <th scope="col">Equity</th>
+                      </tr>
+                    </thead>
+                    <tbody id="scheduleTableBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </details>
+          </section>
         </section>
 
         <section id="guidePage" class="panel hidden">
@@ -1223,6 +1692,45 @@ def _build_html_document(
     const heroLabel = document.getElementById("heroLabel");
     const heroValue = document.getElementById("heroValue");
     const monthlyBreakdown = document.getElementById("monthlyBreakdown");
+    const monthlyBreakdownContext = document.getElementById("monthlyBreakdownContext");
+    const monthlyBreakdownBar = document.getElementById("monthlyBreakdownBar");
+    const monthlyBreakdownLegend = document.getElementById("monthlyBreakdownLegend");
+    const loanSplitWrap = document.getElementById("loanSplitWrap");
+    const loanSplitBar = document.getElementById("loanSplitBar");
+    const loanSplitCaption = document.getElementById("loanSplitCaption");
+    const amortizationCard = document.getElementById("amortizationCard");
+    const amortizationSubtitle = document.getElementById("amortizationSubtitle");
+    const pmiDropoffBanner = document.getElementById("pmiDropoffBanner");
+    const accelLegendItem = document.getElementById("accelLegendItem");
+    const amortReadout = document.getElementById("amortReadout");
+    const amortizationChart = document.getElementById("amortizationChart");
+    const amortChartDesc = document.getElementById("amortChartDesc");
+    const amortChartBody = document.getElementById("amortChartBody");
+    const extraPaymentForm = document.getElementById("extraPaymentForm");
+    const extraMonthlyPrincipalInput = document.getElementById("extraMonthlyPrincipal");
+    const clearExtraButton = document.getElementById("clearExtraButton");
+    const extraPaymentError = document.getElementById("extraPaymentError");
+    const extraSavingsSummary = document.getElementById("extraSavingsSummary");
+    const extraInterestSaved = document.getElementById("extraInterestSaved");
+    const extraTotalInterestNote = document.getElementById("extraTotalInterestNote");
+    const extraTimeSaved = document.getElementById("extraTimeSaved");
+    const extraPayoffNote = document.getElementById("extraPayoffNote");
+    const extraMonthlyOutflow = document.getElementById("extraMonthlyOutflow");
+    const extraOutflowNote = document.getElementById("extraOutflowNote");
+    const amortStatusAnnouncer = document.getElementById("amortStatusAnnouncer");
+    const scheduleDetails = document.getElementById("scheduleDetails");
+    const scheduleMeta = document.getElementById("scheduleMeta");
+    const scheduleGranularitySwitch = document.getElementById("scheduleGranularitySwitch");
+    const scheduleGranularityRadios = Array.from(
+      scheduleGranularitySwitch.querySelectorAll('[role="radio"]')
+    );
+    const scheduleSeriesSwitch = document.getElementById("scheduleSeriesSwitch");
+    const scheduleSeriesRadios = Array.from(
+      scheduleSeriesSwitch.querySelectorAll('[role="radio"]')
+    );
+    const scheduleCaption = document.getElementById("scheduleCaption");
+    const schedulePeriodHeader = document.getElementById("schedulePeriodHeader");
+    const scheduleTableBody = document.getElementById("scheduleTableBody");
     const modeSwitch = document.getElementById("modeSwitch");
     const modeTabs = Array.from(modeSwitch.querySelectorAll('[role="tab"]'));
     const monthlyPaymentInput = document.getElementById("monthlyPayment");
@@ -1249,8 +1757,20 @@ def _build_html_document(
       document.getElementById("homePriceUnit"),
     ];
 
-    const numericInputs = Array.from(form.querySelectorAll('input[type="text"]'));
+    const numericInputs = [
+      ...Array.from(form.querySelectorAll('input[type="text"]')),
+      extraMonthlyPrincipalInput,
+    ];
     const validPartialNumber = /^\\d*(\\.\\d*)?$/;
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const CHART_BOX = {{ width: 640, height: 230, left: 62, right: 18, top: 16, bottom: 32 }};
+    const BREAKDOWN_PARTS = [
+      ["principal_and_interest", "P&I", "#1c71d8"],
+      ["property_tax", "Tax", "#1f7a3e"],
+      ["house_insurance", "Insurance", "#0f766e"],
+      ["hoa", "HOA", "#b45309"],
+      ["pmi", "PMI", "#b14138"],
+    ];
     const DEFAULT_LOAN_TERM = "{default_term}";
     const DEFAULT_PMI_PLACEHOLDER = "{pmi_placeholder}";
     const DOWN_PAYMENT_PLACEHOLDERS = {{
@@ -1263,15 +1783,567 @@ def _build_html_document(
     const downPaymentDrafts = {{ dollars: "", percent: "" }};
     let conventionalPmiDraft = "";
     let pmiNoticeDismissed = false;
+    let lastCalculatedPayload = null;
+    let latestState = null;
+    let activeScheduleGranularity = "yearly";
+    let activeScheduleSeries = "accelerated";
+    let activeChartYear = null;
+    let activeChartLayout = null;
 
     function formatCurrency(value) {{
       return "$" + Number(value).toLocaleString("en-US");
+    }}
+
+    function formatCompactCurrency(value) {{
+      const num = Number(value);
+      if (num === 0) {{
+        return "$0";
+      }}
+      const scales = [
+        [1e12, "T"],
+        [1e9, "B"],
+        [1e6, "M"],
+        [1e3, "k"],
+      ];
+      for (const [threshold, suffix] of scales) {{
+        if (Math.abs(num) >= threshold) {{
+          const scaled = (num / threshold).toFixed(1).replace(/\\.0$/, "");
+          return `$${{scaled}}${{suffix}}`;
+        }}
+      }}
+      return "$" + Math.round(num).toLocaleString("en-US");
+    }}
+
+    function formatDuration(totalMonths) {{
+      const months = Math.max(0, Math.round(Number(totalMonths)));
+      if (months === 0) {{
+        return "0 mos";
+      }}
+      const yrs = Math.floor(months / 12);
+      const rem = months % 12;
+      const parts = [];
+      if (yrs > 0) {{
+        parts.push(yrs === 1 ? "1 yr" : `${{yrs}} yrs`);
+      }}
+      if (rem > 0) {{
+        parts.push(rem === 1 ? "1 mo" : `${{rem}} mos`);
+      }}
+      return parts.join(" ");
+    }}
+
+    function formatMilestoneMonth(month) {{
+      return `${{formatDuration(month)}} (Mo ${{month}})`;
     }}
 
     function formatHeroValue(mode, amount) {{
       return mode === "payment"
         ? formatCurrency(amount) + "/mo"
         : formatCurrency(amount);
+    }}
+
+    function showExtraError(message) {{
+      if (!message) {{
+        extraPaymentError.textContent = "";
+        extraPaymentError.classList.add("hidden");
+        return;
+      }}
+      extraPaymentError.textContent = message;
+      extraPaymentError.classList.remove("hidden");
+    }}
+
+    function createSvgEl(tag, attrs) {{
+      const el = document.createElementNS(SVG_NS, tag);
+      for (const [key, value] of Object.entries(attrs)) {{
+        el.setAttribute(key, String(value));
+      }}
+      return el;
+    }}
+
+    function computeNiceMax(rawMax) {{
+      if (rawMax <= 0) {{
+        return 100;
+      }}
+      const rawStep = rawMax / 4;
+      const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
+      const normalized = rawStep / magnitude;
+      let niceNorm = 10;
+      if (normalized <= 1) {{
+        niceNorm = 1;
+      }} else if (normalized <= 1.25) {{
+        niceNorm = 1.25;
+      }} else if (normalized <= 1.5) {{
+        niceNorm = 1.5;
+      }} else if (normalized <= 2) {{
+        niceNorm = 2;
+      }} else if (normalized <= 2.5) {{
+        niceNorm = 2.5;
+      }} else if (normalized <= 5) {{
+        niceNorm = 5;
+      }}
+      return niceNorm * magnitude * 4;
+    }}
+
+    function renderMonthlyBreakdown(state) {{
+      monthlyBreakdownBar.replaceChildren();
+      monthlyBreakdownLegend.replaceChildren();
+      const total = Number(state.monthly_payment);
+      const breakdown = state.monthly_breakdown;
+      const shares = state.monthly_breakdown_shares || {{}};
+      if (!breakdown || total <= 0) {{
+        monthlyBreakdownContext.textContent = "";
+        monthlyBreakdown.classList.add("hidden");
+        return;
+      }}
+
+      monthlyBreakdownContext.textContent =
+        state.mode === "payment"
+          ? `Monthly Breakdown (on ${{formatCurrency(state.home_price)}} home)`
+          : `Monthly Breakdown (${{formatCurrency(total)}}/mo)`;
+
+      let rendered = 0;
+      for (const [key, label, color] of BREAKDOWN_PARTS) {{
+        const amount = Number(breakdown[key] || 0);
+        if (amount <= 0) {{
+          continue;
+        }}
+        rendered += 1;
+        const segment = document.createElement("span");
+        segment.className = "stacked-segment";
+        segment.style.flexGrow = String(amount);
+        segment.style.background = color;
+        monthlyBreakdownBar.appendChild(segment);
+
+        const share = Number(shares[key] ?? Math.round((amount / total) * 100));
+        const item = document.createElement("li");
+        const swatch = document.createElement("span");
+        swatch.className = "swatch";
+        swatch.style.background = color;
+        swatch.setAttribute("aria-hidden", "true");
+        item.appendChild(swatch);
+        item.appendChild(
+          document.createTextNode(`${{label}} ${{formatCurrency(amount)}} (${{share}}%)`)
+        );
+        monthlyBreakdownLegend.appendChild(item);
+      }}
+
+      monthlyBreakdown.classList.toggle("hidden", rendered === 0);
+    }}
+
+    function renderLoanSplit(state) {{
+      loanSplitBar.replaceChildren();
+      const totalCost = Number(state.total_loan_cost || 0);
+      const principal = Number(state.total_principal || 0);
+      const interest = Number(state.total_interest || 0);
+      if (totalCost <= 0 || principal <= 0) {{
+        loanSplitCaption.textContent = "";
+        loanSplitWrap.classList.add("hidden");
+        return;
+      }}
+
+      const principalPct = Math.round((principal / totalCost) * 100);
+      const interestPct = 100 - principalPct;
+      if (principal > 0) {{
+        const pSeg = document.createElement("span");
+        pSeg.className = "stacked-segment";
+        pSeg.style.flexGrow = String(principal);
+        pSeg.style.background = "#1f2428";
+        loanSplitBar.appendChild(pSeg);
+      }}
+      if (interest > 0) {{
+        const iSeg = document.createElement("span");
+        iSeg.className = "stacked-segment";
+        iSeg.style.flexGrow = String(interest);
+        iSeg.style.background = "#d92d20";
+        loanSplitBar.appendChild(iSeg);
+      }}
+      loanSplitCaption.textContent =
+        `Principal ${{principalPct}}% \\u00b7 Interest ${{interestPct}}%`;
+      loanSplitWrap.classList.remove("hidden");
+    }}
+
+    function buildChartSeries(state) {{
+      const amort = state.amortization;
+      const accel = amort.accelerated;
+      const points = [
+        {{
+          year: 0,
+          balance: Number(state.total_principal),
+          cumPrincipal: 0,
+          cumInterest: 0,
+          equity: Number(state.down_payment_amount),
+          equityPct:
+            state.home_price > 0
+              ? Number(((state.down_payment_amount / state.home_price) * 100).toFixed(1))
+              : 0,
+          accelBalance: accel ? Number(state.total_principal) : null,
+        }},
+      ];
+      amort.yearly.forEach((row, idx) => {{
+        points.push({{
+          year: row.period,
+          balance: row.ending_balance,
+          cumPrincipal: row.cumulative_principal,
+          cumInterest: row.cumulative_interest,
+          equity: row.equity,
+          equityPct: row.equity_percent,
+          accelBalance: accel ? accel.yearly_balances[idx] : null,
+        }});
+      }});
+      return points;
+    }}
+
+    function updateChartCursor(yearIndex) {{
+      if (!activeChartLayout) {{
+        return;
+      }}
+      const {{ points, xForYear, yForValue, cursorGroup }} = activeChartLayout;
+      const clamped = Math.max(0, Math.min(points.length - 1, yearIndex));
+      activeChartYear = clamped;
+      const pt = points[clamped];
+      const x = xForYear(pt.year);
+
+      cursorGroup.replaceChildren();
+      cursorGroup.appendChild(
+        createSvgEl("line", {{
+          x1: x.toFixed(1),
+          x2: x.toFixed(1),
+          y1: CHART_BOX.top,
+          y2: CHART_BOX.height - CHART_BOX.bottom,
+          stroke: "#8b9299",
+          "stroke-width": 1,
+          "stroke-dasharray": "3 3",
+        }})
+      );
+      const markers = [
+        [pt.balance, "#1f2428"],
+        [pt.cumPrincipal, "#1f7a3e"],
+        [pt.cumInterest, "#d92d20"],
+      ];
+      if (pt.accelBalance !== null) {{
+        markers.push([pt.accelBalance, "#1c71d8"]);
+      }}
+      for (const [val, color] of markers) {{
+        cursorGroup.appendChild(
+          createSvgEl("circle", {{
+            cx: x.toFixed(1),
+            cy: yForValue(val).toFixed(1),
+            r: 4,
+            fill: color,
+            stroke: "#ffffff",
+            "stroke-width": 1.5,
+          }})
+        );
+      }}
+
+      const parts = [
+        `Year ${{pt.year}} of ${{points.length - 1}}`,
+        `Balance ${{formatCurrency(pt.balance)}}`,
+        `Equity ${{formatCurrency(pt.equity)}} (${{pt.equityPct}}%)`,
+        `Cum. Interest ${{formatCurrency(pt.cumInterest)}}`,
+      ];
+      if (pt.accelBalance !== null) {{
+        parts.push(`With Extra Balance ${{formatCurrency(pt.accelBalance)}}`);
+      }}
+      amortReadout.textContent = parts.join(" \\u00b7 ");
+    }}
+
+    function renderAmortizationChart(state) {{
+      const amort = state.amortization;
+      const accel = amort.accelerated;
+      const points = buildChartSeries(state);
+      const totalYears = amort.loan_term_years;
+      const plotW = CHART_BOX.width - CHART_BOX.left - CHART_BOX.right;
+      const plotH = CHART_BOX.height - CHART_BOX.top - CHART_BOX.bottom;
+      const rawMax = Math.max(
+        Number(state.total_principal || 0),
+        Number(state.total_interest || 0),
+        1
+      );
+      const maxY = computeNiceMax(rawMax);
+      const xForYear = (yr) =>
+        CHART_BOX.left + (totalYears > 0 ? (yr / totalYears) * plotW : 0);
+      const yForValue = (val) =>
+        CHART_BOX.top + plotH - (maxY > 0 ? (val / maxY) * plotH : 0);
+
+      amortChartBody.replaceChildren();
+
+      for (let i = 0; i <= 4; i += 1) {{
+        const tickVal = (maxY / 4) * i;
+        const y = yForValue(tickVal);
+        amortChartBody.appendChild(
+          createSvgEl("line", {{
+            x1: CHART_BOX.left,
+            x2: CHART_BOX.width - CHART_BOX.right,
+            y1: y.toFixed(1),
+            y2: y.toFixed(1),
+            stroke: i === 0 ? "#c9c9c0" : "#ecece6",
+            "stroke-width": 1,
+          }})
+        );
+        const label = createSvgEl("text", {{
+          x: CHART_BOX.left - 8,
+          y: (y + 4).toFixed(1),
+          "text-anchor": "end",
+          "font-size": 11,
+          fill: "#5f666d",
+        }});
+        label.textContent = formatCompactCurrency(tickVal);
+        amortChartBody.appendChild(label);
+      }}
+
+      const xStep = totalYears <= 15 ? 3 : 5;
+      const xTicks = [];
+      for (let yr = 0; yr <= totalYears; yr += xStep) {{
+        xTicks.push(yr);
+      }}
+      if (xTicks[xTicks.length - 1] !== totalYears) {{
+        xTicks.push(totalYears);
+      }}
+      for (const yr of xTicks) {{
+        const x = xForYear(yr);
+        const label = createSvgEl("text", {{
+          x: x.toFixed(1),
+          y: CHART_BOX.height - 10,
+          "text-anchor": yr === 0 ? "start" : yr === totalYears ? "end" : "middle",
+          "font-size": 11,
+          fill: "#5f666d",
+        }});
+        label.textContent = `Yr ${{yr}}`;
+        amortChartBody.appendChild(label);
+      }}
+
+      const pmiDropoff = amort.pmi_dropoff;
+      if (pmiDropoff && pmiDropoff.request_80_month > 0) {{
+        const markerYear = pmiDropoff.request_80_month / 12;
+        if (markerYear > 0 && markerYear <= totalYears) {{
+          const mx = xForYear(markerYear);
+          amortChartBody.appendChild(
+            createSvgEl("line", {{
+              x1: mx.toFixed(1),
+              x2: mx.toFixed(1),
+              y1: CHART_BOX.top,
+              y2: CHART_BOX.height - CHART_BOX.bottom,
+              stroke: "#b14138",
+              "stroke-width": 1.25,
+              "stroke-dasharray": "4 3",
+              opacity: "0.75",
+            }})
+          );
+          const tag = createSvgEl("text", {{
+            x: Math.min(CHART_BOX.width - CHART_BOX.right - 2, mx + 4).toFixed(1),
+            y: CHART_BOX.top + 11,
+            "text-anchor": mx > CHART_BOX.width - 90 ? "end" : "start",
+            "font-size": 10,
+            "font-weight": 600,
+            fill: "#b14138",
+          }});
+          tag.textContent = "80% LTV";
+          amortChartBody.appendChild(tag);
+        }}
+      }}
+
+      const pathFor = (getter) =>
+        points
+          .map(
+            (pt, idx) =>
+              `${{idx === 0 ? "M" : "L"}} ${{xForYear(pt.year).toFixed(1)}} ${{yForValue(getter(pt)).toFixed(1)}}`
+          )
+          .join(" ");
+
+      const seriesDefs = [
+        [pathFor((pt) => pt.cumInterest), "#d92d20", 2, ""],
+        [pathFor((pt) => pt.cumPrincipal), "#1f7a3e", 2, ""],
+        [pathFor((pt) => pt.balance), "#1f2428", 2.5, ""],
+      ];
+      if (accel) {{
+        seriesDefs.push([pathFor((pt) => pt.accelBalance), "#1c71d8", 2.5, "6 4"]);
+      }}
+      for (const [d, stroke, width, dash] of seriesDefs) {{
+        const attrs = {{
+          d,
+          fill: "none",
+          stroke,
+          "stroke-width": width,
+          "stroke-linecap": "round",
+          "stroke-linejoin": "round",
+        }};
+        if (dash) {{
+          attrs["stroke-dasharray"] = dash;
+        }}
+        amortChartBody.appendChild(createSvgEl("path", attrs));
+      }}
+
+      const cursorGroup = createSvgEl("g", {{}});
+      amortChartBody.appendChild(cursorGroup);
+
+      activeChartLayout = {{ points, xForYear, yForValue, cursorGroup, totalYears }};
+      const defaultYear = Math.min(5, totalYears);
+      updateChartCursor(
+        activeChartYear !== null && activeChartYear <= totalYears
+          ? activeChartYear
+          : defaultYear
+      );
+
+      let desc =
+        `Amortization over ${{totalYears}} years starting from ${{formatCurrency(state.total_principal)}} principal and reaching ${{formatCurrency(state.total_interest)}} total interest.`;
+      if (accel) {{
+        desc += ` Adding ${{formatCurrency(accel.extra_monthly_principal)}} per month saves ${{formatCurrency(accel.interest_saved)}} in interest and ${{formatDuration(accel.months_saved)}}.`;
+      }}
+      amortChartDesc.textContent = desc;
+    }}
+
+    function renderPmiDropoff(amort) {{
+      const basePmi = amort.pmi_dropoff;
+      if (!basePmi) {{
+        pmiDropoffBanner.textContent = "";
+        pmiDropoffBanner.classList.add("hidden");
+        return;
+      }}
+      if (basePmi.request_80_month === 0) {{
+        pmiDropoffBanner.textContent =
+          `PMI Drop-Off: Initial LTV is ${{basePmi.initial_ltv_percent}}% (already at or below 80% LTV; conventional PMI is typically not required).`;
+        pmiDropoffBanner.classList.remove("hidden");
+        return;
+      }}
+      const segments = [
+        `PMI Drop-Off: Request removal at 80% LTV in ${{formatMilestoneMonth(basePmi.request_80_month)}}`,
+      ];
+      if (basePmi.auto_78_month) {{
+        segments[0] += ` (auto-ends at 78% LTV in ${{formatMilestoneMonth(basePmi.auto_78_month)}})`;
+      }}
+      segments.push(`Est. PMI to 80% LTV: ${{formatCurrency(basePmi.estimated_total_pmi)}}`);
+      segments.push(`Payment after PMI: ${{formatCurrency(basePmi.post_pmi_monthly_payment)}}/mo`);
+
+      const accelPmi = amort.accelerated ? amort.accelerated.pmi_dropoff : null;
+      if (
+        accelPmi &&
+        accelPmi.request_80_month !== null &&
+        basePmi.request_80_month !== null &&
+        accelPmi.request_80_month < basePmi.request_80_month
+      ) {{
+        const pmiMonthsSaved = basePmi.request_80_month - accelPmi.request_80_month;
+        const pmiDollarsSaved = Math.max(
+          0,
+          basePmi.estimated_total_pmi - accelPmi.estimated_total_pmi
+        );
+        segments.push(
+          `With extra principal: ${{formatDuration(pmiMonthsSaved)}} sooner (${{formatCurrency(pmiDollarsSaved)}} less PMI)`
+        );
+      }}
+      pmiDropoffBanner.textContent = segments.join(" \\u00b7 ");
+      pmiDropoffBanner.classList.remove("hidden");
+    }}
+
+    function applyScheduleToggleUi() {{
+      scheduleGranularityRadios.forEach((radio) => {{
+        const selected = radio.dataset.granularity === activeScheduleGranularity;
+        radio.classList.toggle("active", selected);
+        radio.setAttribute("aria-checked", selected ? "true" : "false");
+        radio.tabIndex = selected ? 0 : -1;
+      }});
+      scheduleSeriesRadios.forEach((radio) => {{
+        const selected = radio.dataset.series === activeScheduleSeries;
+        radio.classList.toggle("active", selected);
+        radio.setAttribute("aria-checked", selected ? "true" : "false");
+        radio.tabIndex = selected ? 0 : -1;
+      }});
+    }}
+
+    function renderScheduleTable(amort) {{
+      const hasAccel = Boolean(amort.accelerated);
+      scheduleSeriesSwitch.classList.toggle("hidden", !hasAccel);
+      const useAccel = hasAccel && activeScheduleSeries === "accelerated";
+      const source = useAccel ? amort.accelerated : amort;
+      const isMonthly = activeScheduleGranularity === "monthly";
+      const rows = isMonthly ? source.monthly : source.yearly;
+      const seriesLabel = useAccel ? "accelerated " : "";
+
+      scheduleMeta.textContent =
+        `${{source.yearly.length}} yearly \\u00b7 ${{source.monthly.length}} monthly rows`;
+      schedulePeriodHeader.textContent = isMonthly ? "Month" : "Year";
+      scheduleCaption.textContent =
+        `${{isMonthly ? "Monthly" : "Yearly"}} ${{seriesLabel}}amortization schedule`;
+
+      const fragment = document.createDocumentFragment();
+      for (const row of rows) {{
+        const tr = document.createElement("tr");
+        const cells = [
+          String(row.period),
+          formatCurrency(row.principal),
+          formatCurrency(row.interest),
+          formatCurrency(row.ending_balance),
+          `${{formatCurrency(row.equity)}} (${{row.equity_percent}}%)`,
+        ];
+        for (const text of cells) {{
+          const td = document.createElement("td");
+          td.textContent = text;
+          tr.appendChild(td);
+        }}
+        fragment.appendChild(tr);
+      }}
+      scheduleTableBody.replaceChildren(fragment);
+    }}
+
+    function renderAmortization(state) {{
+      const amort = state.amortization;
+      if (!amort) {{
+        clearAmortization();
+        return;
+      }}
+
+      const subtitleParts = [`${{amort.loan_term_years}}-year loan`];
+      if (amort.principal_exceeds_interest_month === 1) {{
+        subtitleParts.push("Majority principal from Month 1");
+      }} else if (amort.principal_exceeds_interest_month) {{
+        subtitleParts.push(
+          `Principal exceeds interest at ${{formatMilestoneMonth(amort.principal_exceeds_interest_month)}}`
+        );
+      }}
+      amortizationSubtitle.textContent = subtitleParts.join(" \\u00b7 ");
+
+      renderPmiDropoff(amort);
+
+      const accel = amort.accelerated;
+      accelLegendItem.classList.toggle("hidden", !accel);
+      clearExtraButton.classList.toggle("hidden", !accel);
+      if (accel) {{
+        extraInterestSaved.textContent = formatCurrency(accel.interest_saved);
+        extraTotalInterestNote.textContent =
+          `New total interest: ${{formatCurrency(accel.total_interest)}}`;
+        extraTimeSaved.textContent =
+          accel.months_saved > 0 ? formatDuration(accel.months_saved) : "0 mos";
+        extraPayoffNote.textContent = `Payoff in ${{formatDuration(accel.payoff_months)}}`;
+        extraMonthlyOutflow.textContent = `${{formatCurrency(accel.total_monthly_outflow)}}/mo`;
+        extraOutflowNote.textContent =
+          `Base + ${{formatCurrency(accel.extra_monthly_principal)}} extra`;
+        extraSavingsSummary.classList.remove("hidden");
+      }} else {{
+        extraSavingsSummary.classList.add("hidden");
+      }}
+
+      renderAmortizationChart(state);
+      applyScheduleToggleUi();
+      renderScheduleTable(amort);
+      amortizationCard.classList.remove("hidden");
+    }}
+
+    function clearAmortization() {{
+      activeChartLayout = null;
+      activeChartYear = null;
+      amortChartBody.replaceChildren();
+      amortChartDesc.textContent = "";
+      amortReadout.textContent = "";
+      amortizationSubtitle.textContent = "";
+      pmiDropoffBanner.textContent = "";
+      pmiDropoffBanner.classList.add("hidden");
+      accelLegendItem.classList.add("hidden");
+      clearExtraButton.classList.add("hidden");
+      extraSavingsSummary.classList.add("hidden");
+      showExtraError("");
+      scheduleTableBody.replaceChildren();
+      scheduleMeta.textContent = "";
+      scheduleDetails.open = false;
+      amortizationCard.classList.add("hidden");
     }}
 
     function showPmiNotice(message) {{
@@ -1303,20 +2375,6 @@ def _build_html_document(
       errorBanner.classList.remove("hidden");
     }}
 
-    function formatBreakdown(breakdown) {{
-      const items = [
-        ["P&I", breakdown.principal_and_interest],
-        ["Tax", breakdown.property_tax],
-        ["Insurance", breakdown.house_insurance],
-        ["HOA", breakdown.hoa],
-        ["PMI", breakdown.pmi],
-      ];
-      return items
-        .filter(([, amount]) => Number(amount) > 0)
-        .map(([label, amount]) => `${{label}} ${{formatCurrency(amount)}}`)
-        .join(" \\u00b7 ");
-    }}
-
     function clearSummary() {{
       heroLabel.textContent =
         activeMode === "payment"
@@ -1327,8 +2385,20 @@ def _build_html_document(
       document.getElementById("principal").textContent = "$0";
       document.getElementById("interest").textContent = "$0";
       document.getElementById("downPaymentHeader").textContent = "-";
-      monthlyBreakdown.textContent = "";
+      monthlyBreakdownContext.textContent = "";
+      monthlyBreakdownBar.replaceChildren();
+      monthlyBreakdownLegend.replaceChildren();
       monthlyBreakdown.classList.add("hidden");
+      loanSplitBar.replaceChildren();
+      loanSplitCaption.textContent = "";
+      loanSplitWrap.classList.add("hidden");
+      lastCalculatedPayload = null;
+      latestState = null;
+      extraMonthlyPrincipalInput.value = "";
+      extraMonthlyPrincipalInput.dataset.lastValid = "";
+      activeScheduleGranularity = "yearly";
+      activeScheduleSeries = "accelerated";
+      clearAmortization();
     }}
 
     function applyModeUi(mode) {{
@@ -1486,17 +2556,10 @@ def _build_html_document(
       document.getElementById("interest").textContent = formatCurrency(state.total_interest);
       document.getElementById("downPaymentHeader").textContent = state.down_payment_label;
 
-      const breakdownText =
-        Number(state.monthly_payment) > 0 && state.monthly_breakdown
-          ? formatBreakdown(state.monthly_breakdown)
-          : "";
-      if (breakdownText) {{
-        monthlyBreakdown.textContent = breakdownText;
-        monthlyBreakdown.classList.remove("hidden");
-      }} else {{
-        monthlyBreakdown.textContent = "";
-        monthlyBreakdown.classList.add("hidden");
-      }}
+      latestState = state;
+      renderMonthlyBreakdown(state);
+      renderLoanSplit(state);
+      renderAmortization(state);
 
       if (state.pmi_warning) {{
         if (!pmiNoticeDismissed) {{
@@ -1625,13 +2688,131 @@ def _build_html_document(
       }}
     }});
 
-    form.addEventListener("submit", async (event) => {{
-      event.preventDefault();
-      showError("");
-      const payload = Object.fromEntries(new FormData(form).entries());
-      payload.mode = activeMode;
-      payload.down_payment_unit = activeDownPaymentUnit;
-      payload.loan_type = activeLoanType;
+    function bindRadioGroup(container, radios, getCurrent, getValue, onSelect) {{
+      radios.forEach((radio) => {{
+        radio.addEventListener("click", () => onSelect(getValue(radio), false));
+      }});
+      container.addEventListener("keydown", (event) => {{
+        const currentIndex = radios.findIndex((radio) => getValue(radio) === getCurrent());
+        let nextIndex = -1;
+        if (event.key === "ArrowRight" || event.key === "ArrowDown") {{
+          nextIndex = (currentIndex + 1) % radios.length;
+        }} else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {{
+          nextIndex = (currentIndex - 1 + radios.length) % radios.length;
+        }} else if (event.key === "Home") {{
+          nextIndex = 0;
+        }} else if (event.key === "End") {{
+          nextIndex = radios.length - 1;
+        }}
+        if (nextIndex !== -1) {{
+          event.preventDefault();
+          onSelect(getValue(radios[nextIndex]), true);
+        }}
+      }});
+    }}
+
+    bindRadioGroup(
+      scheduleGranularitySwitch,
+      scheduleGranularityRadios,
+      () => activeScheduleGranularity,
+      (radio) => radio.dataset.granularity,
+      (value, shouldFocus) => {{
+        if (value !== "yearly" && value !== "monthly") {{
+          return;
+        }}
+        activeScheduleGranularity = value;
+        applyScheduleToggleUi();
+        if (latestState && latestState.amortization) {{
+          renderScheduleTable(latestState.amortization);
+        }}
+        if (shouldFocus) {{
+          const target = scheduleGranularityRadios.find(
+            (radio) => radio.dataset.granularity === activeScheduleGranularity
+          );
+          if (target) {{
+            target.focus();
+          }}
+        }}
+      }}
+    );
+
+    bindRadioGroup(
+      scheduleSeriesSwitch,
+      scheduleSeriesRadios,
+      () => activeScheduleSeries,
+      (radio) => radio.dataset.series,
+      (value, shouldFocus) => {{
+        if (value !== "accelerated" && value !== "baseline") {{
+          return;
+        }}
+        activeScheduleSeries = value;
+        applyScheduleToggleUi();
+        if (latestState && latestState.amortization) {{
+          renderScheduleTable(latestState.amortization);
+        }}
+        if (shouldFocus) {{
+          const target = scheduleSeriesRadios.find(
+            (radio) => radio.dataset.series === activeScheduleSeries
+          );
+          if (target) {{
+            target.focus();
+          }}
+        }}
+      }}
+    );
+
+    function inspectChartAtClientX(clientX) {{
+      if (!activeChartLayout) {{
+        return;
+      }}
+      const rect = amortizationChart.getBoundingClientRect();
+      if (rect.width <= 0) {{
+        return;
+      }}
+      const svgX = ((clientX - rect.left) / rect.width) * CHART_BOX.width;
+      const plotW = CHART_BOX.width - CHART_BOX.left - CHART_BOX.right;
+      const fraction = (svgX - CHART_BOX.left) / plotW;
+      const year = Math.round(
+        Math.max(0, Math.min(1, fraction)) * activeChartLayout.totalYears
+      );
+      updateChartCursor(year);
+    }}
+
+    amortizationChart.addEventListener("pointermove", (event) => {{
+      inspectChartAtClientX(event.clientX);
+    }});
+
+    amortizationChart.addEventListener("click", (event) => {{
+      inspectChartAtClientX(event.clientX);
+    }});
+
+    amortizationChart.addEventListener("keydown", (event) => {{
+      if (!activeChartLayout) {{
+        return;
+      }}
+      const maxYear = activeChartLayout.totalYears;
+      let targetYear = -1;
+      if (event.key === "ArrowRight") {{
+        targetYear = Math.min(maxYear, activeChartYear + 1);
+      }} else if (event.key === "ArrowLeft") {{
+        targetYear = Math.max(0, activeChartYear - 1);
+      }} else if (event.key === "Home") {{
+        targetYear = 0;
+      }} else if (event.key === "End") {{
+        targetYear = maxYear;
+      }}
+      if (targetYear !== -1) {{
+        event.preventDefault();
+        updateChartCursor(targetYear);
+      }}
+    }});
+
+    async function runExtraPaymentUpdate(extraValue) {{
+      if (!lastCalculatedPayload) {{
+        return;
+      }}
+      showExtraError("");
+      const payload = {{ ...lastCalculatedPayload, extra_monthly_principal: extraValue }};
       try {{
         const response = await fetch("/api/calculate", {{
           method: "POST",
@@ -1640,9 +2821,65 @@ def _build_html_document(
         }});
         const data = await response.json();
         if (!response.ok) {{
+          showExtraError(data.error || "Unable to apply extra monthly principal.");
+          return;
+        }}
+        if (data.amortization && data.amortization.accelerated) {{
+          activeScheduleSeries = "accelerated";
+        }}
+        renderState(data);
+        if (data.amortization && data.amortization.accelerated) {{
+          const accel = data.amortization.accelerated;
+          amortStatusAnnouncer.textContent =
+            `Extra principal applied: saves ${{formatCurrency(accel.interest_saved)}} in interest and ${{formatDuration(accel.months_saved)}}.`;
+        }} else {{
+          amortStatusAnnouncer.textContent = "Extra monthly principal cleared.";
+        }}
+      }} catch (_err) {{
+        showExtraError("Unable to reach the Affordable server.");
+      }}
+    }}
+
+    extraPaymentForm.addEventListener("submit", async (event) => {{
+      event.preventDefault();
+      await runExtraPaymentUpdate(extraMonthlyPrincipalInput.value);
+    }});
+
+    clearExtraButton.addEventListener("click", async () => {{
+      const hadFocus = document.activeElement === clearExtraButton;
+      extraMonthlyPrincipalInput.value = "";
+      extraMonthlyPrincipalInput.dataset.lastValid = "";
+      await runExtraPaymentUpdate("0");
+      if (hadFocus) {{
+        extraMonthlyPrincipalInput.focus();
+      }}
+    }});
+
+    form.addEventListener("submit", async (event) => {{
+      event.preventDefault();
+      showError("");
+      showExtraError("");
+      const basePayload = Object.fromEntries(new FormData(form).entries());
+      basePayload.mode = activeMode;
+      basePayload.down_payment_unit = activeDownPaymentUnit;
+      basePayload.loan_type = activeLoanType;
+      const requestPayload = {{ ...basePayload }};
+      const extraDraft = extraMonthlyPrincipalInput.value.trim();
+      if (extraDraft) {{
+        requestPayload.extra_monthly_principal = extraDraft;
+      }}
+      try {{
+        const response = await fetch("/api/calculate", {{
+          method: "POST",
+          headers: {{ "Content-Type": "application/json" }},
+          body: JSON.stringify(requestPayload),
+        }});
+        const data = await response.json();
+        if (!response.ok) {{
           showError(data.error || "Unable to calculate mortgage estimate.");
           return;
         }}
+        lastCalculatedPayload = basePayload;
         renderState(data);
       }} catch (_err) {{
         showError("Unable to reach the Affordable server.");
