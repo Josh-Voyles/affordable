@@ -336,6 +336,11 @@ def _loan_rate(clean: LoanAssumptions) -> float:
     return _capital_recovery_factor(monthly_rate, term_months) + clean.pmi / 1200.0
 
 
+def loan_payment_factor(assumptions: LoanAssumptions) -> float:
+    """Return monthly P&I plus PMI rate per dollar of financed principal."""
+    return _loan_rate(_validate_assumptions(assumptions))
+
+
 def calculate_monthly_breakdown(
     home_price: float,
     assumptions: LoanAssumptions,

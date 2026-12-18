@@ -21,6 +21,7 @@ from views.web_app import (
     PMI_WARNING_MESSAGE,
     ValidationError,
     _make_handler,
+    _serialize_inline_json,
     calculate_payload,
     load_guide,
 )
@@ -440,9 +441,33 @@ class TestAffordableWebApp(unittest.TestCase):
         self.assertIn('aria-label="Percent (%)"', page)
         self.assertIn('aria-checked="true"', page)
         self.assertIn('aria-checked="false"', page)
-        self.assertIn("1fr 124px 68px", page)
-        self.assertIn("1fr 104px 64px", page)
+        self.assertIn("seg-control-attached", page)
         self.assertIn("downPaymentDrafts", page)
+
+    def test_index_renders_minimalist_workspace_and_loan_term_switch(self) -> None:
+        response = self.app.handle_request("GET", "/")
+        self.assertEqual(response.status, HTTPStatus.OK)
+        page = response.body.decode("utf-8")
+        self.assertIn('class="topbar"', page)
+        self.assertIn('class="calculator-workspace"', page)
+        self.assertIn('id="summaryCard"', page)
+        self.assertIn('id="summaryEmptyState"', page)
+        self.assertIn('id="loanTermSwitch"', page)
+        self.assertIn('aria-labelledby="loanTermLabel"', page)
+        self.assertIn('data-loan-term="30"', page)
+        self.assertIn('data-loan-term="15"', page)
+        self.assertIn('id="loanTerm"', page)
+        self.assertIn("--accent: #0F6B63;", page)
+        self.assertNotIn("#b14138", page)
+        calc_start = page.index('id="calculatorPage"')
+        guide_start = page.index('id="guidePage"')
+        summary_pos = page.index('id="summaryCard"')
+        pmi_pos = page.index('id="pmiNotice"')
+        live_pos = page.index('class="summary-live" aria-live="polite"')
+        self.assertLess(calc_start, summary_pos)
+        self.assertLess(summary_pos, guide_start)
+        self.assertLess(live_pos, pmi_pos)
+        self.assertLess(pmi_pos, guide_start)
 
     def test_percent_mode_blank_defaults_and_summary_fields(self) -> None:
         status_pay, pay_state = self._post_json(
@@ -898,6 +923,241 @@ class TestAffordableWebApp(unittest.TestCase):
         self.assertEqual(va_status, HTTPStatus.OK)
         va_amort = cast(dict[str, Any], va_state["amortization"])
         self.assertIsNone(va_amort["pmi_dropoff"])
+
+    def test_index_renders_static_zero_shift_layout_and_initial_state(self) -> None:
+        response = self.app.handle_request("GET", "/")
+        self.assertEqual(response.status, HTTPStatus.OK)
+        page = response.body.decode("utf-8")
+
+        self.assertIn("scrollbar-gutter: stable;", page)
+        self.assertIn("animation-duration: 0.001ms !important;", page)
+        self.assertIn("transition-delay: 0s !important;", page)
+        self.assertIn('id="monthlyBreakdown" class="monthly-breakdown"', page)
+        self.assertIn('id="loanSplitWrap" class="loan-split"', page)
+        self.assertIn('id="amortizationCard" class="card results-card"', page)
+        self.assertIn('id="extraSavingsSummary" class="stat-strip savings-strip is-idle"', page)
+        self.assertIn('id="clearExtraButton" type="button"', page)
+        self.assertNotIn('id="clearExtraButton" type="button"\n                          class="btn btn-secondary hidden"', page)
+        self.assertIn('id="pmiDropoffBanner" class="callout callout-info milestone-banner is-neutral"', page)
+        self.assertIn('id="accelLegendItem" class="chart-legend-item is-inactive"', page)
+        self.assertIn('id="scheduleSeriesSwitch" class="seg-control schedule-toggle"', page)
+        self.assertIn('id="jumpToSummaryBtn"', page)
+        self.assertIn('id="amortGridLayer"', page)
+        self.assertIn('id="amortBaseSeriesLayer"', page)
+        self.assertIn('id="amortAccelSeriesLayer"', page)
+        self.assertIn('id="amortCursorLayer"', page)
+        self.assertIn('role="region" aria-label="PMI notice" aria-hidden="true" inert', page)
+        self.assertIn(f'<span id="pmiNoticeMessage">{PMI_WARNING_MESSAGE}</span>', page)
+
+        calc_btn_pos = page.index('id="calculateButton"')
+        err_banner_pos = page.index('id="errorBanner"')
+        self.assertLess(calc_btn_pos, err_banner_pos)
+
+        amort_ws_pos = page.index('class="amort-workspace"')
+        pmi_dropoff_pos = page.index('id="pmiDropoffBanner"')
+        schedule_pos = page.index('id="scheduleDetails"')
+        self.assertLess(amort_ws_pos, pmi_dropoff_pos)
+        self.assertLess(pmi_dropoff_pos, schedule_pos)
+
+        initial_marker = "const INITIAL_STATE = "
+        start = page.index(initial_marker) + len(initial_marker)
+        end = page.index(";", start)
+        embedded_initial = json.loads(page[start:end])
+        self.assertEqual(
+            embedded_initial,
+            calculate_payload({}, self.app.defaults).to_dict(),
+        )
+
+    def test_serialize_inline_json_escapes_script_breakout_characters(self) -> None:
+        encoded = _serialize_inline_json({"msg": "</script>&<>\u2028\u2029"})
+        self.assertNotIn("</script>", encoded)
+        self.assertNotIn("<", encoded)
+        self.assertNotIn(">", encoded)
+        self.assertNotIn("&", encoded)
+        self.assertNotIn("\u2028", encoded)
+        self.assertNotIn("\u2029", encoded)
+        self.assertEqual(json.loads(encoded), {"msg": "</script>&<>\u2028\u2029"})
+
+    def test_index_renders_sell_and_buy_progressive_disclosure_ui(self) -> None:
+        response = self.app.handle_request("GET", "/")
+        self.assertEqual(response.status, HTTPStatus.OK)
+        page = response.body.decode("utf-8")
+        self.assertIn('id="sellingHomeSwitch"', page)
+        self.assertIn('role="switch"', page)
+        self.assertIn('aria-checked="false"', page)
+        self.assertIn('aria-controls="homeSalePanel"', page)
+        self.assertIn('id="homeSalePanel"', page)
+        self.assertIn('id="salePrice"', page)
+        self.assertIn('placeholder="e.g. 450000"', page)
+        self.assertIn('id="mortgagePayoff"', page)
+        self.assertIn('id="currentMonthlyPayment"', page)
+        self.assertIn('placeholder="Optional"', page)
+        self.assertIn('id="sellingCostPercent"', page)
+        self.assertIn('id="buyerClosingCostPercent"', page)
+        self.assertIn('id="cashReserve"', page)
+        self.assertIn('id="additionalCash"', page)
+        self.assertIn('id="useSaleProceedsCheckbox"', page)
+        self.assertIn('id="homeSaleSummary"', page)
+        self.assertIn('id="saleNotice"', page)
+        self.assertIn('id="saleNoticeUseProceedsBtn"', page)
+        self.assertIn('id="handoffPriceBtn"', page)
+        self.assertIn("sanitizeNumericDraft", page)
+        self.assertIn("Selling a current home?", page)
+
+    def test_sell_and_buy_api_proceeds_payment_and_amortization_sync(self) -> None:
+        status_buy, buy_only = self._post_json("/api/calculate", {})
+        self.assertEqual(status_buy, HTTPStatus.OK)
+        self.assertIsNone(buy_only["home_sale"])
+
+        status, state = self._post_json(
+            "/api/calculate",
+            {
+                "mode": "payment",
+                "home_price": "550000",
+                "down_payment": "not-a-number",
+                "down_payment_unit": "percent",
+                "interest_rate": "6.125",
+                "loan_term": "30",
+                "hoa_monthly": "250",
+                "property_tax": "1.0",
+                "house_insurance": "0.5",
+                "pmi": "0",
+                "home_sale": {
+                    "sale_price": "450000",
+                    "mortgage_payoff": "260000",
+                    "selling_cost_percent": "",
+                    "buyer_closing_cost_percent": "",
+                    "cash_reserve": "20000",
+                    "additional_cash": "10000",
+                    "current_monthly_payment": "2200",
+                },
+            },
+        )
+        self.assertEqual(status, HTTPStatus.OK)
+        hs = cast(dict[str, Any], state["home_sale"])
+        self.assertIsNotNone(hs)
+        self.assertEqual(hs["down_payment_source"], "sale_proceeds")
+        self.assertEqual(hs["selling_cost_percent"], 7.0)
+        self.assertEqual(hs["buyer_closing_cost_percent"], 3.0)
+        self.assertEqual(hs["net_sale_proceeds"], 158500)
+        self.assertEqual(hs["buyer_closing_costs"], 16500)
+        self.assertEqual(hs["down_payment_applied"], 132000)
+        self.assertEqual(state["down_payment_amount"], 132000)
+        self.assertEqual(state["total_principal"], 418000)
+        self.assertEqual(state["down_payment_label"], "Down Payment: $132,000 (24%)")
+        self.assertIsNone(state["pmi_warning"])
+        self.assertEqual(hs["cash_left_after_closing"], 20000)
+        self.assertEqual(hs["cash_shortfall"], 0)
+        self.assertEqual(hs["reserve_shortfall"], 0)
+        self.assertEqual(
+            hs["monthly_payment_delta"], state["monthly_payment"] - 2200
+        )
+        self.assertEqual(hs["annual_payment_delta"], hs["monthly_payment_delta"] * 12)
+        self.assertIsNone(hs["cash_flow_breakeven_months"])
+
+        amort = cast(dict[str, Any], state["amortization"])
+        self.assertEqual(
+            sum(row["principal"] for row in amort["yearly"]),
+            state["total_principal"],
+        )
+        self.assertEqual(amort["yearly"][-1]["ending_balance"], 0)
+
+    def test_sell_and_buy_api_affordability_custom_pmi_and_va(self) -> None:
+        status_pmi, state_pmi = self._post_json(
+            "/api/calculate",
+            {
+                "mode": "payment",
+                "home_price": "100000",
+                "interest_rate": "6.0",
+                "loan_term": "30",
+                "hoa_monthly": "0",
+                "property_tax": "1.0",
+                "house_insurance": "0.5",
+                "pmi": "0",
+                "home_sale": {
+                    "sale_price": "19600",
+                    "mortgage_payoff": "0",
+                    "selling_cost_percent": "0",
+                    "buyer_closing_cost_percent": "0",
+                },
+            },
+        )
+        self.assertEqual(status_pmi, HTTPStatus.OK)
+        self.assertEqual(state_pmi["down_payment_percent"], 19.6)
+        self.assertEqual(
+            state_pmi["down_payment_label"], "Down Payment: $19,600 (19.6%)"
+        )
+        self.assertEqual(state_pmi["pmi_warning"], PMI_WARNING_MESSAGE)
+
+        status_va, state_va = self._post_json(
+            "/api/calculate",
+            {
+                "mode": "payment",
+                "home_price": "100000",
+                "loan_type": "va",
+                "pmi": "0.85",
+                "home_sale": {
+                    "sale_price": "19600",
+                    "selling_cost_percent": "0",
+                    "buyer_closing_cost_percent": "0",
+                },
+            },
+        )
+        self.assertEqual(status_va, HTTPStatus.OK)
+        self.assertIsNone(state_va["pmi_warning"])
+        self.assertEqual(state_va["monthly_breakdown"]["pmi"], 0)
+
+        status_custom, state_custom = self._post_json(
+            "/api/calculate",
+            {
+                "mode": "affordability",
+                "monthly_payment": "4000",
+                "down_payment": "20",
+                "down_payment_unit": "percent",
+                "interest_rate": "6.125",
+                "loan_term": "30",
+                "hoa_monthly": "200",
+                "property_tax": "1.0",
+                "house_insurance": "0.5",
+                "home_sale": {
+                    "sale_price": "350000",
+                    "mortgage_payoff": "200000",
+                    "selling_cost_percent": "7",
+                    "buyer_closing_cost_percent": "3",
+                    "cash_reserve": "17500",
+                    "down_payment_source": "custom",
+                },
+            },
+        )
+        self.assertEqual(status_custom, HTTPStatus.OK)
+        hs_custom = cast(dict[str, Any], state_custom["home_sale"])
+        self.assertEqual(hs_custom["down_payment_source"], "custom")
+        self.assertIsNotNone(hs_custom["cash_limited_max_price"])
+        self.assertLess(
+            hs_custom["cash_limited_max_price"], state_custom["home_price"]
+        )
+        self.assertIsNone(hs_custom["current_monthly_payment"])
+        self.assertIsNone(hs_custom["monthly_payment_delta"])
+
+    def test_sell_and_buy_api_validation_rejects_bad_inputs(self) -> None:
+        for bad_payload in (
+            {"home_sale": "invalid"},
+            {"home_sale": []},
+            {"home_sale": True},
+            {"home_sale": {}},
+            {"home_sale": {"sale_price": ""}},
+            {"home_sale": {"sale_price": "-100"}},
+            {"home_sale": {"sale_price": True}},
+            {"home_sale": {"sale_price": "400000", "selling_cost_percent": "101"}},
+            {"home_sale": {"sale_price": "400000", "buyer_closing_cost_percent": "100"}},
+            {"home_sale": {"sale_price": "400000", "down_payment_source": "invalid"}},
+            {"home_sale": {"sale_price": "400000", "current_monthly_payment": "-50"}},
+            {"home_sale": {"sale_price": "400000", "mortgage_payoff": "abc"}},
+            {"home_sale": {"sale_price": "9" * 400}},
+        ):
+            status, body = self._post_json("/api/calculate", bad_payload)
+            self.assertEqual(status, HTTPStatus.BAD_REQUEST, msg=str(bad_payload))
+            self.assertIn("error", body)
 
 
 if __name__ == "__main__":
