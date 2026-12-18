@@ -978,6 +978,187 @@ class TestAffordableWebApp(unittest.TestCase):
         self.assertNotIn("\u2029", encoded)
         self.assertEqual(json.loads(encoded), {"msg": "</script>&<>\u2028\u2029"})
 
+    def test_index_renders_sell_and_buy_progressive_disclosure_ui(self) -> None:
+        response = self.app.handle_request("GET", "/")
+        self.assertEqual(response.status, HTTPStatus.OK)
+        page = response.body.decode("utf-8")
+        self.assertIn('id="sellingHomeSwitch"', page)
+        self.assertIn('role="switch"', page)
+        self.assertIn('aria-checked="false"', page)
+        self.assertIn('aria-controls="homeSalePanel"', page)
+        self.assertIn('id="homeSalePanel"', page)
+        self.assertIn('id="salePrice"', page)
+        self.assertIn('placeholder="e.g. 450000"', page)
+        self.assertIn('id="mortgagePayoff"', page)
+        self.assertIn('id="currentMonthlyPayment"', page)
+        self.assertIn('placeholder="Optional"', page)
+        self.assertIn('id="sellingCostPercent"', page)
+        self.assertIn('id="buyerClosingCostPercent"', page)
+        self.assertIn('id="cashReserve"', page)
+        self.assertIn('id="additionalCash"', page)
+        self.assertIn('id="useSaleProceedsCheckbox"', page)
+        self.assertIn('id="homeSaleSummary"', page)
+        self.assertIn('id="saleNotice"', page)
+        self.assertIn('id="saleNoticeUseProceedsBtn"', page)
+        self.assertIn('id="handoffPriceBtn"', page)
+        self.assertIn("sanitizeNumericDraft", page)
+        self.assertIn("Selling a current home?", page)
+
+    def test_sell_and_buy_api_proceeds_payment_and_amortization_sync(self) -> None:
+        status_buy, buy_only = self._post_json("/api/calculate", {})
+        self.assertEqual(status_buy, HTTPStatus.OK)
+        self.assertIsNone(buy_only["home_sale"])
+
+        status, state = self._post_json(
+            "/api/calculate",
+            {
+                "mode": "payment",
+                "home_price": "550000",
+                "down_payment": "not-a-number",
+                "down_payment_unit": "percent",
+                "interest_rate": "6.125",
+                "loan_term": "30",
+                "hoa_monthly": "250",
+                "property_tax": "1.0",
+                "house_insurance": "0.5",
+                "pmi": "0",
+                "home_sale": {
+                    "sale_price": "450000",
+                    "mortgage_payoff": "260000",
+                    "selling_cost_percent": "",
+                    "buyer_closing_cost_percent": "",
+                    "cash_reserve": "20000",
+                    "additional_cash": "10000",
+                    "current_monthly_payment": "2200",
+                },
+            },
+        )
+        self.assertEqual(status, HTTPStatus.OK)
+        hs = cast(dict[str, Any], state["home_sale"])
+        self.assertIsNotNone(hs)
+        self.assertEqual(hs["down_payment_source"], "sale_proceeds")
+        self.assertEqual(hs["selling_cost_percent"], 7.0)
+        self.assertEqual(hs["buyer_closing_cost_percent"], 3.0)
+        self.assertEqual(hs["net_sale_proceeds"], 158500)
+        self.assertEqual(hs["buyer_closing_costs"], 16500)
+        self.assertEqual(hs["down_payment_applied"], 132000)
+        self.assertEqual(state["down_payment_amount"], 132000)
+        self.assertEqual(state["total_principal"], 418000)
+        self.assertEqual(state["down_payment_label"], "Down Payment: $132,000 (24%)")
+        self.assertIsNone(state["pmi_warning"])
+        self.assertEqual(hs["cash_left_after_closing"], 20000)
+        self.assertEqual(hs["cash_shortfall"], 0)
+        self.assertEqual(hs["reserve_shortfall"], 0)
+        self.assertEqual(
+            hs["monthly_payment_delta"], state["monthly_payment"] - 2200
+        )
+        self.assertEqual(hs["annual_payment_delta"], hs["monthly_payment_delta"] * 12)
+        self.assertIsNone(hs["cash_flow_breakeven_months"])
+
+        amort = cast(dict[str, Any], state["amortization"])
+        self.assertEqual(
+            sum(row["principal"] for row in amort["yearly"]),
+            state["total_principal"],
+        )
+        self.assertEqual(amort["yearly"][-1]["ending_balance"], 0)
+
+    def test_sell_and_buy_api_affordability_custom_pmi_and_va(self) -> None:
+        status_pmi, state_pmi = self._post_json(
+            "/api/calculate",
+            {
+                "mode": "payment",
+                "home_price": "100000",
+                "interest_rate": "6.0",
+                "loan_term": "30",
+                "hoa_monthly": "0",
+                "property_tax": "1.0",
+                "house_insurance": "0.5",
+                "pmi": "0",
+                "home_sale": {
+                    "sale_price": "19600",
+                    "mortgage_payoff": "0",
+                    "selling_cost_percent": "0",
+                    "buyer_closing_cost_percent": "0",
+                },
+            },
+        )
+        self.assertEqual(status_pmi, HTTPStatus.OK)
+        self.assertEqual(state_pmi["down_payment_percent"], 19.6)
+        self.assertEqual(
+            state_pmi["down_payment_label"], "Down Payment: $19,600 (19.6%)"
+        )
+        self.assertEqual(state_pmi["pmi_warning"], PMI_WARNING_MESSAGE)
+
+        status_va, state_va = self._post_json(
+            "/api/calculate",
+            {
+                "mode": "payment",
+                "home_price": "100000",
+                "loan_type": "va",
+                "pmi": "0.85",
+                "home_sale": {
+                    "sale_price": "19600",
+                    "selling_cost_percent": "0",
+                    "buyer_closing_cost_percent": "0",
+                },
+            },
+        )
+        self.assertEqual(status_va, HTTPStatus.OK)
+        self.assertIsNone(state_va["pmi_warning"])
+        self.assertEqual(state_va["monthly_breakdown"]["pmi"], 0)
+
+        status_custom, state_custom = self._post_json(
+            "/api/calculate",
+            {
+                "mode": "affordability",
+                "monthly_payment": "4000",
+                "down_payment": "20",
+                "down_payment_unit": "percent",
+                "interest_rate": "6.125",
+                "loan_term": "30",
+                "hoa_monthly": "200",
+                "property_tax": "1.0",
+                "house_insurance": "0.5",
+                "home_sale": {
+                    "sale_price": "350000",
+                    "mortgage_payoff": "200000",
+                    "selling_cost_percent": "7",
+                    "buyer_closing_cost_percent": "3",
+                    "cash_reserve": "17500",
+                    "down_payment_source": "custom",
+                },
+            },
+        )
+        self.assertEqual(status_custom, HTTPStatus.OK)
+        hs_custom = cast(dict[str, Any], state_custom["home_sale"])
+        self.assertEqual(hs_custom["down_payment_source"], "custom")
+        self.assertIsNotNone(hs_custom["cash_limited_max_price"])
+        self.assertLess(
+            hs_custom["cash_limited_max_price"], state_custom["home_price"]
+        )
+        self.assertIsNone(hs_custom["current_monthly_payment"])
+        self.assertIsNone(hs_custom["monthly_payment_delta"])
+
+    def test_sell_and_buy_api_validation_rejects_bad_inputs(self) -> None:
+        for bad_payload in (
+            {"home_sale": "invalid"},
+            {"home_sale": []},
+            {"home_sale": True},
+            {"home_sale": {}},
+            {"home_sale": {"sale_price": ""}},
+            {"home_sale": {"sale_price": "-100"}},
+            {"home_sale": {"sale_price": True}},
+            {"home_sale": {"sale_price": "400000", "selling_cost_percent": "101"}},
+            {"home_sale": {"sale_price": "400000", "buyer_closing_cost_percent": "100"}},
+            {"home_sale": {"sale_price": "400000", "down_payment_source": "invalid"}},
+            {"home_sale": {"sale_price": "400000", "current_monthly_payment": "-50"}},
+            {"home_sale": {"sale_price": "400000", "mortgage_payoff": "abc"}},
+            {"home_sale": {"sale_price": "9" * 400}},
+        ):
+            status, body = self._post_json("/api/calculate", bad_payload)
+            self.assertEqual(status, HTTPStatus.BAD_REQUEST, msg=str(bad_payload))
+            self.assertIn("error", body)
+
 
 if __name__ == "__main__":
     unittest.main()

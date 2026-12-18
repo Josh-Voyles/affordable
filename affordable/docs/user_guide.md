@@ -2,7 +2,7 @@
 
 ## Introduction
 
-Affordable is a dual-mode mortgage calculator built with Python's standard library. Switch between **Find Home Price** (start from a target monthly housing budget to estimate the maximum home price) and **Find Monthly Payment** (start from a home price to estimate your monthly payment). Both modes show a proportional monthly cost bar, lifetime loan totals, an interactive loan amortization graph, an extra monthly principal simulator, and a collapsible amortization schedule.
+Affordable is a dual-mode mortgage calculator built with Python's standard library. Switch between **Find Home Price** (start from a target monthly housing budget to estimate the maximum home price) and **Find Monthly Payment** (start from a home price to estimate your monthly payment). If you already own a home, turn on **Selling a current home?** to estimate net sale proceeds, cash to close, cash left over or shortfall, and your monthly payment change. Both modes also show a proportional monthly cost bar, lifetime loan totals, an interactive loan amortization graph, an extra monthly principal simulator, and a collapsible amortization schedule.
 
 ## About Affordable
 
@@ -14,7 +14,9 @@ Affordable runs as a web application with no external packages required. Open it
 
 - **Calculator**: Open the mortgage calculator.
 - **Guide**: Open this user guide.
-- **Find Home Price / Find Monthly Payment**: Switch between reverse affordability mode and standard monthly payment mode while keeping shared loan inputs, your selected loan type, and your selected down payment unit.
+- **Find Home Price / Find Monthly Payment**: Switch between reverse affordability mode and standard monthly payment mode while keeping shared loan inputs, your current home sale inputs, your selected loan type, and your selected down payment unit. When **Find Home Price** produces a price, use the inline **Test ... in Monthly Payment** link to evaluate that exact price directly in payment mode.
+- **Selling a current home? toggle**: Reveal optional current-home sale fields (sale price, mortgage payoff, current monthly payment, selling costs, buyer closing costs, cash to keep in reserve, and additional cash). Turning it off preserves your entered sale values if you turn it back on.
+- **Use proceeds checkbox** (when selling a home): Automatically rolls available net sale proceeds (after selling costs, buyer closing costs, and any cash reserve) into your down payment. Uncheck it to enter a fixed `$` or `%` down payment target (such as `20%`) and see the exact cash left over or shortfall.
 - **Loan Type `Conventional` / `VA` toggle**: Switch between a conventional loan and a VA loan. Selecting **VA** disables the PMI input (preserving any entered conventional PMI rate if you switch back) and suppresses PMI charges and PMI notices.
 - **Down Payment `$` / `%` toggle**: Switch between entering a fixed dollar down payment or a percentage of the home price. Each unit keeps its own draft value while you compare options.
 - **Reset**: Clear all inputs, reset results to `$0` in place without collapsing panels, and stay in the active mode, loan type, and down payment unit.
@@ -25,7 +27,7 @@ Affordable runs as a web application with no external packages required. Open it
 
 ### Allowed Inputs
 
-- **Numeric fields**: Enter digits (`0`-`9`) and an optional decimal point. Leaving a field blank uses its placeholder default value. When Down Payment is in `%` mode, enter a value from `0` to `100`.
+- **Numeric fields**: Enter digits (`0`-`9`) and an optional decimal point (pasted `$` signs and commas are stripped automatically). Leaving a default-backed field blank uses its placeholder default value. When Down Payment is in `%` mode, enter a value from `0` to `100`. When selling a home, enter an **Expected Sale Price** (`Selling Costs` accepts `0` to `100%`; `Buyer Closing Costs` must be below `100%`).
 
 ### Inputs
 
@@ -44,6 +46,16 @@ Shared loan assumptions (persist when switching modes):
 - Property Tax Rate (default `0.74%/yr`)
 - Private Mortgage Insurance (PMI, default `0.00%`; disabled and set to `0` for VA loans)
 - Homeowner's Insurance (default `0.74%/yr`)
+
+Optional current-home sale inputs (shown when **Selling a current home?** is enabled):
+
+- Expected Sale Price (required when selling is enabled)
+- Mortgage Payoff (default `$0`)
+- Current Payment (optional monthly total `PITI + HOA`; leave blank to omit the monthly change badge)
+- Selling Costs (default `7%` of sale price for agent fees, seller closing costs, and prep)
+- Buyer Closing Costs (default `3%` of new home price for lender, title, escrow, and prepaids)
+- Cash to Keep (default `$0` reserve held back from proceeds for moving costs or emergencies)
+- Additional Cash (default `$0` extra savings brought toward closing)
 
 ## Step-by-Step Guide
 
@@ -78,9 +90,22 @@ Affordable helps you plan a mortgage from either a target monthly budget or a ta
 - **Expected HOA Fee (optional)**: Monthly homeowners association fee.
 - **Private Mortgage Insurance (optional)**: Annual PMI percentage, typically charged when the down payment is below 20 percent.
 
+### How does "Selling a current home?" work?
+
+Turn on **Selling a current home?** to connect your existing home equity to your next purchase in either **Find Home Price** or **Find Monthly Payment** mode:
+
+- **Net Sale Proceeds**: `Expected Sale Price - Mortgage Payoff - Selling Costs`. Negative proceeds are preserved when payoff and selling costs exceed the sale price so an underwater sale is never hidden.
+- **Cash to Close**: `Down Payment + Buyer Closing Costs`. By default (**Use proceeds** checked), Affordable rolls your net proceeds plus any **Additional Cash**, minus **Cash to Keep** and **Buyer Closing Costs**, directly into your down payment. In **Find Home Price** mode, buyer closing costs scale simultaneously with the estimated purchase price.
+- **Custom Down Payment Target**: Uncheck **Use proceeds** to test a specific `$` or `%` down payment (for example, `20%` down to avoid PMI). The summary panel shows whether you have cash left over, a reserve shortfall, or a cash shortfall at closing (along with a one-click **Use Sale Proceeds** action when short).
+- **Stay vs. Move Snapshot**: Entering your **Current Payment** adds your monthly and annual payment change directly under the headline figure, alongside total round-trip switching costs, mortgage balance shift, equity shift, and a cash-flow break-even timeline when your new monthly payment is lower than your current one.
+
+### What are typical selling costs and buyer closing costs?
+
+Home sellers commonly spend **6% to 9%** of the sale price on real estate agent commissions, transfer taxes, title and escrow fees, concessions, or prep repairs (default `7%`). Home buyers commonly spend **2% to 5%** of the purchase price on loan origination, appraisal, title, escrow, and prepaids (default `3%`). Both percentages are editable (enter `0` to exclude them) and are itemized in the summary panel.
+
 ### How accurate are mortgage calculators?
 
-Mortgage calculators produce planning estimates, not exact lender quotes. Property tax assessments, insurance rates, adjustable-rate changes, closing costs, utilities, and home maintenance are not fully captured here. Consult a licensed lender or financial advisor before making financing decisions.
+Mortgage calculators produce planning estimates, not exact lender quotes. Property tax assessments, insurance rates, adjustable-rate changes, capital gains taxes, bridge loans or temporary dual-mortgage overlap, utilities, and home maintenance are not captured here. Consult a licensed lender, tax professional, or financial advisor before making financing decisions.
 
 ### What is Private Mortgage Insurance (PMI)?
 
@@ -102,7 +127,7 @@ Reference state tables at https://www.tax-rates.org/taxtables/property-tax-by-st
 
 ## Additional Considerations
 
-- **Further expenses**: Affordable does not include appraisal fees, title searches, closing costs, or ongoing maintenance.
+- **Further expenses**: Buy-only mode excludes closing costs; sell-and-buy mode estimates selling and buyer closing costs as editable percentages. Both modes exclude capital gains taxes, bridge loans, moving costs, and ongoing maintenance.
 - **Input accuracy**: Output estimates depend on accurate, current rate assumptions.
 - **Financial decisions**: Do not base purchase decisions solely on calculator output. Seek qualified professional advice for your situation.
 - **Responsibility**: Developers and contributors are not responsible for inaccuracies or decisions made from these estimates.

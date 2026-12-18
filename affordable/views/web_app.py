@@ -28,6 +28,14 @@ from models.affordability_calculator import (
     calculate_monthly_breakdown_shares,
     calculate_monthly_payment,
 )
+from models.sell_and_buy import (
+    DownPaymentSource,
+    HomeSaleAssumptions,
+    HomeSaleSummary,
+    SellAndBuyResult,
+    calculate_sell_and_buy_affordability,
+    calculate_sell_and_buy_payment,
+)
 from views.markdown_renderer import render_markdown
 
 APP_TITLE = "Affordable"
@@ -67,6 +75,8 @@ class FormDefaults:
     house_insurance: float = 0.74
     home_price: float = 425000.0
     down_payment_percent: float = 0.0
+    selling_cost_percent: float = 7.0
+    buyer_closing_cost_percent: float = 3.0
 
 
 @dataclass(frozen=True)
@@ -89,11 +99,17 @@ class CalculationPayload:
         default_factory=MonthlyBreakdownShares
     )
     amortization: AmortizationSchedule | None = None
+    home_sale: HomeSaleSummary | None = None
 
     @property
     def down_payment_label(self) -> str:
         if self.down_payment_percent is None:
             return "-"
+        if self.home_sale is not None:
+            return (
+                f"Down Payment: ${self.down_payment_amount:,} "
+                f"({self.down_payment_percent}%)"
+            )
         if self.down_payment_unit is DownPaymentUnit.PERCENT:
             return f"Down Payment: ${self.down_payment_amount:,}"
         return f"Down Payment: {self.down_payment_percent}%"
@@ -115,6 +131,7 @@ class CalculationPayload:
             "down_payment_amount": self.down_payment_amount,
             "loan_type": self.loan_type.value,
             "amortization": self.amortization.to_dict() if self.amortization else None,
+            "home_sale": self.home_sale.to_dict() if self.home_sale else None,
         }
 
 
@@ -204,36 +221,104 @@ def _parse_loan_term(raw: object) -> int:
     raise ValidationError(f"Loan Term must be one of: {allowed}.")
 
 
+def _parse_optional_number(raw: object, label: str) -> float | None:
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return None
+    return _parse_number(raw, 0.0, label)
+
+
+def _parse_required_number(
+    raw: object,
+    label: str,
+    missing_message: str,
+) -> float:
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        raise ValidationError(missing_message)
+    return _parse_number(raw, 0.0, label)
+
+
+def _parse_home_sale(
+    raw: object,
+    defaults: FormDefaults,
+) -> HomeSaleAssumptions | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping):
+        raise ValidationError("Home sale details must be a JSON object.")
+    down_payment_source = _parse_enum(
+        raw.get("down_payment_source"),
+        DownPaymentSource,
+        DownPaymentSource.SALE_PROCEEDS,
+        "Down payment source must be 'sale_proceeds' or 'custom'.",
+    )
+    sale_price = _parse_required_number(
+        raw.get("sale_price"),
+        "Expected Sale Price",
+        "Enter an Expected Sale Price (or turn off Selling a Current Home).",
+    )
+    return HomeSaleAssumptions(
+        sale_price=sale_price,
+        mortgage_payoff=_parse_number(
+            raw.get("mortgage_payoff"), 0.0, "Mortgage Payoff"
+        ),
+        selling_cost_percent=_parse_number(
+            raw.get("selling_cost_percent"),
+            defaults.selling_cost_percent,
+            "Selling Costs",
+        ),
+        buyer_closing_cost_percent=_parse_number(
+            raw.get("buyer_closing_cost_percent"),
+            defaults.buyer_closing_cost_percent,
+            "Buyer Closing Costs",
+        ),
+        additional_cash=_parse_number(
+            raw.get("additional_cash"), 0.0, "Additional Cash"
+        ),
+        cash_reserve=_parse_number(raw.get("cash_reserve"), 0.0, "Cash to Keep"),
+        current_monthly_payment=_parse_optional_number(
+            raw.get("current_monthly_payment"), "Current Monthly Payment"
+        ),
+        down_payment_source=down_payment_source,
+    )
+
+
 def _parse_assumptions(
     data: Mapping[str, object],
     defaults: FormDefaults,
+    *,
+    ignore_down_payment: bool = False,
 ) -> LoanAssumptions:
-    down_payment_unit = _parse_enum(
-        data.get("down_payment_unit"),
-        DownPaymentUnit,
-        DownPaymentUnit.DOLLARS,
-        "Down payment unit must be 'dollars' or 'percent'.",
-    )
     loan_type = _parse_enum(
         data.get("loan_type"),
         LoanType,
         LoanType.CONVENTIONAL,
         "Loan type must be 'conventional' or 'va'.",
     )
-    down_payment_default = (
-        defaults.down_payment_percent
-        if down_payment_unit is DownPaymentUnit.PERCENT
-        else defaults.down_payment
-    )
+    if ignore_down_payment:
+        down_payment_unit = DownPaymentUnit.DOLLARS
+        down_payment = 0.0
+    else:
+        down_payment_unit = _parse_enum(
+            data.get("down_payment_unit"),
+            DownPaymentUnit,
+            DownPaymentUnit.DOLLARS,
+            "Down payment unit must be 'dollars' or 'percent'.",
+        )
+        down_payment_default = (
+            defaults.down_payment_percent
+            if down_payment_unit is DownPaymentUnit.PERCENT
+            else defaults.down_payment
+        )
+        down_payment = _parse_number(
+            data.get("down_payment"), down_payment_default, "Down Payment"
+        )
     pmi = (
         _parse_number(data.get("pmi"), defaults.pmi, "Private Mortgage Insurance")
         if loan_type.allows_pmi
         else 0.0
     )
     return LoanAssumptions(
-        down_payment=_parse_number(
-            data.get("down_payment"), down_payment_default, "Down Payment"
-        ),
+        down_payment=down_payment,
         interest_rate=_parse_number(
             data.get("interest_rate"), defaults.interest_rate, "Interest Rate"
         ),
@@ -280,6 +365,34 @@ def _run_calculation(
         raise ValidationError(str(exc)) from exc
 
 
+def _run_sell_and_buy_calculation(
+    mode: CalculatorMode,
+    data: Mapping[str, object],
+    assumptions: LoanAssumptions,
+    home_sale: HomeSaleAssumptions,
+    defaults: FormDefaults,
+) -> SellAndBuyResult:
+    try:
+        if mode is CalculatorMode.PAYMENT:
+            home_price = _parse_number(
+                data.get("home_price"), defaults.home_price, "Home Price"
+            )
+            return calculate_sell_and_buy_payment(home_price, assumptions, home_sale)
+
+        monthly_payment = _parse_number(
+            data.get("monthly_payment"),
+            defaults.monthly_payment,
+            "Desired Monthly Payment",
+        )
+        return calculate_sell_and_buy_affordability(
+            monthly_payment, assumptions, home_sale
+        )
+    except ValidationError:
+        raise
+    except (ValueError, TypeError) as exc:
+        raise ValidationError(str(exc)) from exc
+
+
 def _compute_down_payment_percent(
     assumptions: LoanAssumptions,
     home_price: int,
@@ -323,17 +436,40 @@ def calculate_payload(
         CalculatorMode.AFFORDABILITY,
         "Mode must be 'affordability' or 'payment'.",
     )
-    assumptions = _parse_assumptions(data, defaults)
+    home_sale_input = _parse_home_sale(data.get("home_sale"), defaults)
+    ignore_down_payment = (
+        home_sale_input is not None
+        and home_sale_input.down_payment_source is DownPaymentSource.SALE_PROCEEDS
+    )
+    assumptions = _parse_assumptions(
+        data, defaults, ignore_down_payment=ignore_down_payment
+    )
     extra_monthly_principal = _parse_number(
         data.get("extra_monthly_principal"),
         0.0,
         "Extra Monthly Principal",
     )
-    result = _run_calculation(mode, data, assumptions, defaults)
+
+    if home_sale_input is None:
+        result = _run_calculation(mode, data, assumptions, defaults)
+        effective_assumptions = assumptions
+        home_sale_summary: HomeSaleSummary | None = None
+        down_payment_percent = _compute_down_payment_percent(
+            assumptions, result.home_price
+        )
+    else:
+        sell_result = _run_sell_and_buy_calculation(
+            mode, data, assumptions, home_sale_input, defaults
+        )
+        result = sell_result.mortgage
+        effective_assumptions = sell_result.effective_assumptions
+        home_sale_summary = sell_result.home_sale
+        down_payment_percent = home_sale_summary.down_payment_percent
+
     try:
         amortization = calculate_amortization_schedule(
             result,
-            assumptions,
+            effective_assumptions,
             extra_monthly_principal=extra_monthly_principal,
         )
     except ValueError as exc:
@@ -341,11 +477,10 @@ def calculate_payload(
     monthly_breakdown_shares = calculate_monthly_breakdown_shares(
         result.monthly_breakdown
     )
-    down_payment_percent = _compute_down_payment_percent(assumptions, result.home_price)
     pmi_warning = _evaluate_pmi_warning(
-        loan_type=assumptions.loan_type,
+        loan_type=effective_assumptions.loan_type,
         down_payment_percent=down_payment_percent,
-        pmi=assumptions.pmi,
+        pmi=effective_assumptions.pmi,
         result=result,
     )
     return CalculationPayload(
@@ -359,10 +494,11 @@ def calculate_payload(
         total_interest=result.total_loan_interest,
         down_payment_percent=down_payment_percent,
         pmi_warning=pmi_warning,
-        down_payment_unit=assumptions.down_payment_unit,
+        down_payment_unit=effective_assumptions.down_payment_unit,
         down_payment_amount=result.down_payment_amount,
-        loan_type=assumptions.loan_type,
+        loan_type=effective_assumptions.loan_type,
         amortization=amortization,
+        home_sale=home_sale_summary,
     )
 
 
@@ -804,7 +940,116 @@ _PAGE_CSS = r"""
       gap: 2px;
     }
     .mode-toggle {
-      margin-bottom: 16px;
+      margin-bottom: 12px;
+    }
+    .sale-toggle-bar {
+      appearance: none;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 12px;
+      margin-bottom: 14px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-control);
+      background: var(--surface-subtle);
+      color: var(--text);
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
+    }
+    .sale-toggle-bar:hover {
+      border-color: var(--border-control-hover);
+    }
+    .sale-toggle-bar.active {
+      background: var(--accent-tint);
+      border-color: var(--accent-tint-border);
+    }
+    .sale-toggle-bar:focus-visible,
+    .handoff-link-btn:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .sale-toggle-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+    }
+    .sale-toggle-title {
+      font-size: 0.8125rem;
+      font-weight: 600;
+      color: var(--text);
+      line-height: 1.3;
+    }
+    .sale-toggle-sub {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      line-height: 1.3;
+    }
+    .switch-track {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      width: 34px;
+      height: 20px;
+      padding: 3px;
+      border-radius: var(--radius-pill);
+      background: var(--border-strong);
+      flex-shrink: 0;
+      transition: background-color var(--dur-fast) ease;
+    }
+    .sale-toggle-bar.active .switch-track {
+      background: var(--accent);
+    }
+    .switch-thumb {
+      display: block;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--surface);
+      transform: translateX(0);
+      transition: transform var(--dur-fast) var(--ease-out);
+    }
+    .sale-toggle-bar.active .switch-thumb {
+      transform: translateX(14px);
+    }
+    .home-sale-panel {
+      padding: 12px;
+      margin-bottom: 14px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-control);
+    }
+    .home-sale-panel .field-control {
+      background: var(--surface);
+    }
+    .field-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+    }
+    .inline-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--accent);
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: pointer;
+      user-select: none;
+    }
+    .inline-check input {
+      margin: 0;
+      width: 13px;
+      height: 13px;
+      accent-color: var(--accent);
+      cursor: pointer;
     }
     .seg-option {
       appearance: none;
@@ -1356,6 +1601,89 @@ _PAGE_CSS = r"""
     }
     .metric-positive { color: var(--viz-principal); }
     .metric-accelerated { color: var(--viz-accelerated); }
+    .metric-danger { color: var(--error-text); }
+    .metric-warn { color: var(--warn-title); }
+    .hero-delta-row {
+      margin-top: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 10px;
+    }
+    .payment-delta {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: var(--radius-inner);
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--text-secondary);
+      font-size: 0.76rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums lining-nums;
+    }
+    .payment-delta.delta-savings {
+      background: var(--accent-tint);
+      border-color: var(--accent-tint-border);
+      color: var(--accent);
+    }
+    .payment-delta.delta-increase {
+      background: var(--warn-bg);
+      border-color: var(--warn-border);
+      color: var(--warn-text);
+    }
+    .handoff-link-btn {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 0;
+      border: none;
+      background: transparent;
+      color: var(--accent);
+      font-size: 0.78rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums lining-nums;
+      cursor: pointer;
+    }
+    .handoff-link-btn:hover {
+      color: var(--accent-hover);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+    .home-sale-summary {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-control);
+      overflow: hidden;
+      background: var(--surface);
+    }
+    .home-sale-summary .stat-strip {
+      border: none;
+      border-radius: 0;
+    }
+    .sale-move-context {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 14px;
+      padding: 8px 12px;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums lining-nums;
+    }
+    .sale-context-item {
+      white-space: nowrap;
+    }
+    .callout-danger.summary-notice {
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px 12px;
+    }
+    .callout-danger .notice-title {
+      color: var(--error-text);
+    }
     .loan-split {
       display: flex;
       flex-direction: column;
@@ -1847,7 +2175,8 @@ _PAGE_CSS = r"""
       }
     }
     @media (max-width: 419px) {
-      .summary-metrics {
+      .summary-metrics,
+      .sale-waterfall-strip {
         grid-template-columns: 1fr;
       }
       .mode-toggle .seg-option {
@@ -1882,6 +2211,46 @@ _PAGE_SCRIPT = r"""
     const pmiNoticeAnnouncer = document.getElementById("pmiNoticeAnnouncer");
     const pmiNoticeUseVaBtn = document.getElementById("pmiNoticeUseVaBtn");
     const pmiNoticeDismissBtn = document.getElementById("pmiNoticeDismissBtn");
+    const saleNotice = document.getElementById("saleNotice");
+    const saleNoticeTitle = document.getElementById("saleNoticeTitle");
+    const saleNoticeMessage = document.getElementById("saleNoticeMessage");
+    const saleNoticeActions = document.getElementById("saleNoticeActions");
+    const saleNoticeUseProceedsBtn = document.getElementById("saleNoticeUseProceedsBtn");
+    const saleNoticeUseVaBtn = document.getElementById("saleNoticeUseVaBtn");
+    const sellingHomeSwitch = document.getElementById("sellingHomeSwitch");
+    const homeSalePanel = document.getElementById("homeSalePanel");
+    const salePriceInput = document.getElementById("salePrice");
+    const mortgagePayoffInput = document.getElementById("mortgagePayoff");
+    const currentMonthlyPaymentInput = document.getElementById("currentMonthlyPayment");
+    const sellingCostPercentInput = document.getElementById("sellingCostPercent");
+    const buyerClosingCostPercentInput = document.getElementById("buyerClosingCostPercent");
+    const cashReserveInput = document.getElementById("cashReserve");
+    const additionalCashInput = document.getElementById("additionalCash");
+    const homeSaleInputs = [
+      salePriceInput,
+      mortgagePayoffInput,
+      currentMonthlyPaymentInput,
+      sellingCostPercentInput,
+      buyerClosingCostPercentInput,
+      cashReserveInput,
+      additionalCashInput,
+    ];
+    const downPaymentLabel = document.getElementById("downPaymentLabel");
+    const downPaymentControl = document.getElementById("downPaymentControl");
+    const useProceedsToggleWrap = document.getElementById("useProceedsToggleWrap");
+    const useSaleProceedsCheckbox = document.getElementById("useSaleProceedsCheckbox");
+    const heroSubRow = document.getElementById("heroSubRow");
+    const paymentDeltaBadge = document.getElementById("paymentDeltaBadge");
+    const handoffPriceBtn = document.getElementById("handoffPriceBtn");
+    const homeSaleSummary = document.getElementById("homeSaleSummary");
+    const saleNetProceedsEl = document.getElementById("saleNetProceeds");
+    const saleNetProceedsSubEl = document.getElementById("saleNetProceedsSub");
+    const saleCashToCloseEl = document.getElementById("saleCashToClose");
+    const saleCashToCloseSubEl = document.getElementById("saleCashToCloseSub");
+    const saleCashOutcomeLabelEl = document.getElementById("saleCashOutcomeLabel");
+    const saleCashOutcomeEl = document.getElementById("saleCashOutcome");
+    const saleCashOutcomeSubEl = document.getElementById("saleCashOutcomeSub");
+    const saleMoveContextEl = document.getElementById("saleMoveContext");
     const calculatorPage = document.getElementById("calculatorPage");
     const guidePage = document.getElementById("guidePage");
     const calculatorNavButton = document.getElementById("calculatorNavButton");
@@ -2058,7 +2427,18 @@ _PAGE_SCRIPT = r"""
     let activeDownPaymentUnit = "dollars";
     let activeLoanType = "conventional";
     let activeLoanTerm = DEFAULT_LOAN_TERM;
+    let isSellingHome = false;
+    let useSaleProceeds = true;
     const downPaymentDrafts = { dollars: "", percent: "" };
+    const homeSaleDrafts = {
+      salePrice: "",
+      mortgagePayoff: "",
+      currentMonthlyPayment: "",
+      sellingCostPercent: "",
+      buyerClosingCostPercent: "",
+      cashReserve: "",
+      additionalCash: "",
+    };
     let conventionalPmiDraft = "";
     let pmiNoticeDismissed = false;
     let isShowingInitialDefault = true;
@@ -2075,11 +2455,24 @@ _PAGE_SCRIPT = r"""
       return "$" + Number(value).toLocaleString("en-US");
     }
 
+    function formatSignedCurrency(value, { alwaysSign = false } = {}) {
+      const num = Number(value);
+      if (num < 0) {
+        return `-${formatCurrency(Math.abs(num))}`;
+      }
+      if (alwaysSign && num > 0) {
+        return `+${formatCurrency(num)}`;
+      }
+      return formatCurrency(num);
+    }
+
     function formatCompactCurrency(value) {
       const num = Number(value);
       if (num === 0) {
         return "$0";
       }
+      const sign = num < 0 ? "-" : "";
+      const absNum = Math.abs(num);
       const scales = [
         [1e12, "T"],
         [1e9, "B"],
@@ -2087,12 +2480,16 @@ _PAGE_SCRIPT = r"""
         [1e3, "k"],
       ];
       for (const [threshold, suffix] of scales) {
-        if (Math.abs(num) >= threshold) {
-          const scaled = (num / threshold).toFixed(1).replace(/\.0$/, "");
-          return `$${scaled}${suffix}`;
+        if (absNum >= threshold) {
+          const scaled = (absNum / threshold).toFixed(1).replace(/\.0$/, "");
+          return `${sign}$${scaled}${suffix}`;
         }
       }
-      return "$" + Math.round(num).toLocaleString("en-US");
+      return `${sign}$${Math.round(absNum).toLocaleString("en-US")}`;
+    }
+
+    function sanitizeNumericDraft(raw) {
+      return String(raw).replace(/[$,\s]/g, "");
     }
 
     function formatDuration(totalMonths) {
@@ -2189,6 +2586,15 @@ _PAGE_SCRIPT = r"""
       if (dismissed) {
         return "PMI notice dismissed for this estimate.";
       }
+      if (state.home_sale && state.home_price > 0) {
+        const hs = state.home_sale;
+        const dpText =
+          hs.down_payment_percent !== null ? `${hs.down_payment_percent}%` : "0%";
+        if (state.total_principal === 0) {
+          return `Sale proceeds cover the purchase and closing costs in full with ${formatCurrency(hs.cash_left_after_closing)} left over.`;
+        }
+        return `Sale proceeds cover your ${dpText} down payment and closing costs with ${formatCurrency(hs.cash_left_after_closing)} left after closing.`;
+      }
       if (state.home_price === 0) {
         return "No housing cost estimated for $0 inputs.";
       }
@@ -2207,12 +2613,58 @@ _PAGE_SCRIPT = r"""
       return "Estimate updated for your current loan assumptions.";
     }
 
-    function setSummaryFooter({ showNotice, warningMessage, fallbackText, announce }) {
+    function setSummaryFooter({
+      showNotice = false,
+      warningMessage = "",
+      saleAlert = null,
+      fallbackText = "",
+      announce = false,
+    }) {
       const preservedWarning = warningMessage || DEFAULT_PMI_WARNING;
       if (pmiNoticeMessage.textContent !== preservedWarning) {
         pmiNoticeMessage.textContent = preservedWarning;
       }
-      if (showNotice) {
+
+      const showSaleAlert = Boolean(saleAlert);
+      const showPmi = !showSaleAlert && Boolean(showNotice);
+
+      if (!showPmi && pmiNotice.contains(document.activeElement)) {
+        const fallbackFocus =
+          activeMode === "payment" ? homePriceInput : monthlyPaymentInput;
+        fallbackFocus.focus();
+      }
+      if (!showSaleAlert && saleNotice.contains(document.activeElement)) {
+        const fallbackFocus =
+          activeMode === "payment" ? homePriceInput : monthlyPaymentInput;
+        fallbackFocus.focus();
+      }
+
+      if (showSaleAlert) {
+        const wasHidden = saleNotice.classList.contains("is-hidden-slot");
+        saleNotice.classList.toggle("callout-danger", saleAlert.severity === "danger");
+        saleNotice.classList.toggle("callout-warn", saleAlert.severity !== "danger");
+        saleNoticeTitle.textContent = saleAlert.title;
+        saleNoticeMessage.textContent = saleAlert.message;
+        saleNoticeUseProceedsBtn.classList.toggle("hidden", !saleAlert.canUseProceeds);
+        saleNoticeUseVaBtn.classList.toggle("hidden", !saleAlert.canUseVa);
+        saleNoticeActions.classList.toggle(
+          "hidden",
+          !saleAlert.canUseProceeds && !saleAlert.canUseVa
+        );
+        setSlotLayerVisible(summaryEmptyState, false);
+        setSlotLayerVisible(pmiNotice, false);
+        setSlotLayerVisible(saleNotice, true);
+        const fullAnnouncement = `${saleAlert.title} ${saleAlert.message}`;
+        if (announce && (wasHidden || lastAnnouncedPmi !== fullAnnouncement)) {
+          pmiNoticeAnnouncer.textContent = fullAnnouncement;
+          lastAnnouncedPmi = fullAnnouncement;
+        }
+        return;
+      }
+
+      setSlotLayerVisible(saleNotice, false);
+
+      if (showPmi) {
         const wasHidden = pmiNotice.classList.contains("is-hidden-slot");
         setSlotLayerVisible(summaryEmptyState, false);
         setSlotLayerVisible(pmiNotice, true);
@@ -2222,16 +2674,167 @@ _PAGE_SCRIPT = r"""
         }
         return;
       }
-      if (pmiNotice.contains(document.activeElement)) {
-        const fallbackFocus =
-          activeMode === "payment" ? homePriceInput : monthlyPaymentInput;
-        fallbackFocus.focus();
-      }
+
       setSlotLayerVisible(pmiNotice, false);
       pmiNoticeAnnouncer.textContent = "";
       lastAnnouncedPmi = "";
       summaryEmptyState.textContent = fallbackText;
       setSlotLayerVisible(summaryEmptyState, true);
+    }
+
+    function buildSaleAlert(state) {
+      const hs = state.home_sale;
+      if (!hs) {
+        return null;
+      }
+      const pmiSuffix = state.pmi_warning
+        ? " Conventional PMI also typically applies below 20% down."
+        : "";
+      const canUseProceeds = hs.down_payment_source === "custom";
+      const canUseVa = Boolean(state.pmi_warning);
+      const limitNote =
+        hs.cash_limited_max_price !== null
+          ? ` At ${hs.down_payment_percent}% down, available cash supports up to ${formatCurrency(hs.cash_limited_max_price)}.`
+          : "";
+
+      if (hs.net_sale_proceeds < 0) {
+        const gap = formatCurrency(Math.abs(hs.net_sale_proceeds));
+        const totalNeed = formatCurrency(hs.cash_shortfall);
+        const msg =
+          hs.cash_shortfall > 0
+            ? `Payoff and selling costs exceed the sale price by ${gap}. You need ${totalNeed} in cash to close both transactions.${limitNote}${pmiSuffix}`
+            : `Payoff and selling costs exceed the sale price by ${gap}, covered by your additional cash.${pmiSuffix}`;
+        return {
+          severity: "danger",
+          title: "Underwater Sale:",
+          message: msg,
+          canUseProceeds: canUseProceeds && hs.cash_shortfall > 0,
+          canUseVa,
+        };
+      }
+
+      if (hs.cash_shortfall > 0) {
+        return {
+          severity: "warn",
+          title: "Cash Shortfall:",
+          message: `You need ${formatCurrency(hs.cash_shortfall)} more in cash to cover down payment and closing costs.${limitNote}${pmiSuffix}`,
+          canUseProceeds,
+          canUseVa,
+        };
+      }
+
+      if (hs.reserve_shortfall > 0) {
+        return {
+          severity: "warn",
+          title: "Reserve Shortfall:",
+          message: `${formatCurrency(hs.cash_left_after_closing)} remains after closing, ${formatCurrency(hs.reserve_shortfall)} below your ${formatCurrency(hs.cash_reserve_target)} reserve goal.${limitNote}${pmiSuffix}`,
+          canUseProceeds,
+          canUseVa,
+        };
+      }
+
+      return null;
+    }
+
+    function renderHomeSaleSummary(state, animate) {
+      const hs = state.home_sale;
+      const showHandoff = state.mode === "affordability" && Number(state.home_price) > 0;
+      if (showHandoff) {
+        handoffPriceBtn.textContent = `Test ${formatCurrency(state.home_price)} in Monthly Payment \u2192`;
+        handoffPriceBtn.classList.remove("hidden");
+      } else {
+        handoffPriceBtn.classList.add("hidden");
+      }
+
+      if (!hs) {
+        paymentDeltaBadge.classList.add("hidden");
+        homeSaleSummary.classList.add("hidden");
+        heroSubRow.classList.toggle("hidden", !showHandoff);
+        return;
+      }
+
+      const showDelta = hs.monthly_payment_delta !== null && hs.current_monthly_payment !== null;
+      if (showDelta) {
+        const delta = Number(hs.monthly_payment_delta);
+        const annual = Number(hs.annual_payment_delta);
+        const currentText = formatCurrency(hs.current_monthly_payment);
+        paymentDeltaBadge.classList.remove("delta-savings", "delta-increase");
+        if (delta === 0) {
+          paymentDeltaBadge.textContent = `Same as current ${currentText}/mo`;
+        } else if (delta < 0) {
+          paymentDeltaBadge.classList.add("delta-savings");
+          paymentDeltaBadge.textContent = `-${formatCurrency(Math.abs(delta))}/mo (-${formatCurrency(Math.abs(annual))}/yr) vs. current ${currentText}/mo`;
+        } else {
+          paymentDeltaBadge.classList.add("delta-increase");
+          paymentDeltaBadge.textContent = `+${formatCurrency(delta)}/mo (+${formatCurrency(annual)}/yr) vs. current ${currentText}/mo`;
+        }
+        paymentDeltaBadge.classList.remove("hidden");
+      } else {
+        paymentDeltaBadge.classList.add("hidden");
+      }
+      heroSubRow.classList.toggle("hidden", !showDelta && !showHandoff);
+
+      homeSaleSummary.classList.remove("hidden");
+      setMetricText(saleNetProceedsEl, formatSignedCurrency(hs.net_sale_proceeds), animate);
+      saleNetProceedsEl.classList.toggle("metric-danger", hs.net_sale_proceeds < 0);
+      let proceedsSub = `${formatCompactCurrency(hs.sale_price)} \u2212 ${formatCompactCurrency(hs.mortgage_payoff)} \u2212 ${formatCompactCurrency(hs.selling_costs)} (${hs.selling_cost_percent}%)`;
+      if (hs.additional_cash > 0) {
+        proceedsSub += ` + ${formatCompactCurrency(hs.additional_cash)} added`;
+      }
+      saleNetProceedsSubEl.textContent = proceedsSub;
+
+      setMetricText(saleCashToCloseEl, formatCurrency(hs.total_cash_to_close), animate);
+      saleCashToCloseSubEl.textContent =
+        `${formatCompactCurrency(hs.down_payment_applied)} down + ${formatCompactCurrency(hs.buyer_closing_costs)} (${hs.buyer_closing_cost_percent}%)`;
+
+      saleCashOutcomeEl.classList.remove("metric-positive", "metric-danger", "metric-warn");
+      if (hs.cash_shortfall > 0) {
+        saleCashOutcomeLabelEl.textContent = "Cash Needed";
+        setMetricText(saleCashOutcomeEl, `-${formatCurrency(hs.cash_shortfall)}`, animate);
+        saleCashOutcomeEl.classList.add("metric-danger");
+        saleCashOutcomeSubEl.textContent =
+          hs.net_sale_proceeds < 0 ? "Sale & closing shortfall" : "Short at closing";
+      } else if (hs.reserve_shortfall > 0) {
+        saleCashOutcomeLabelEl.textContent = "Cash Left Over";
+        setMetricText(saleCashOutcomeEl, formatCurrency(hs.cash_left_after_closing), animate);
+        saleCashOutcomeEl.classList.add("metric-warn");
+        saleCashOutcomeSubEl.textContent =
+          `${formatCompactCurrency(hs.reserve_shortfall)} below ${formatCompactCurrency(hs.cash_reserve_target)} reserve`;
+      } else {
+        saleCashOutcomeLabelEl.textContent = "Cash Left Over";
+        setMetricText(saleCashOutcomeEl, formatCurrency(hs.cash_left_after_closing), animate);
+        saleCashOutcomeEl.classList.add("metric-positive");
+        if (hs.cash_reserve_target > 0 && hs.excess_cash_above_reserve > 0) {
+          saleCashOutcomeSubEl.textContent =
+            `${formatCompactCurrency(hs.cash_reserve_target)} reserve + ${formatCompactCurrency(hs.excess_cash_above_reserve)} extra`;
+        } else if (hs.cash_reserve_target > 0) {
+          saleCashOutcomeSubEl.textContent = `Meets ${formatCompactCurrency(hs.cash_reserve_target)} reserve`;
+        } else {
+          saleCashOutcomeSubEl.textContent = "After down & closing";
+        }
+      }
+
+      saleMoveContextEl.replaceChildren();
+      const contextItems = [
+        `Switching costs: ${formatCurrency(hs.total_transaction_costs)}`,
+        hs.mortgage_balance_delta === 0
+          ? "Loan balance: Same"
+          : `Loan balance: ${formatSignedCurrency(hs.mortgage_balance_delta, { alwaysSign: true })}`,
+      ];
+      if (state.home_price > 0 && hs.current_equity_percent !== null && hs.down_payment_percent !== null) {
+        contextItems.push(
+          `Equity: ${formatCompactCurrency(hs.gross_equity)} (${hs.current_equity_percent}%) \u2192 ${formatCompactCurrency(hs.down_payment_applied)} (${hs.down_payment_percent}%)`
+        );
+      }
+      if (hs.cash_flow_breakeven_months !== null) {
+        contextItems.push(`Break-even: ${formatDuration(hs.cash_flow_breakeven_months)}`);
+      }
+      for (const text of contextItems) {
+        const span = document.createElement("span");
+        span.className = "sale-context-item";
+        span.textContent = text;
+        saleMoveContextEl.appendChild(span);
+      }
     }
 
     function createSvgEl(tag, attrs) {
@@ -2929,6 +3532,10 @@ _PAGE_SCRIPT = r"""
       principalEl.textContent = "$0";
       interestEl.textContent = "$0";
       downPaymentHeader.textContent = "Down Payment: \u2014";
+      heroSubRow.classList.add("hidden");
+      paymentDeltaBadge.classList.add("hidden");
+      handoffPriceBtn.classList.add("hidden");
+      homeSaleSummary.classList.add("hidden");
       monthlyBreakdownContext.textContent = "Monthly Breakdown";
       for (const segment of breakdownSegments.values()) {
         segment.style.flexGrow = "0";
@@ -3016,6 +3623,88 @@ _PAGE_SCRIPT = r"""
       }
     }
 
+    function applyDownPaymentSourceUi() {
+      const proceedsOwned = isSellingHome && useSaleProceeds;
+      useProceedsToggleWrap.classList.toggle("hidden", !isSellingHome);
+      useSaleProceedsCheckbox.checked = useSaleProceeds;
+      if (proceedsOwned) {
+        if (!downPaymentInput.disabled) {
+          downPaymentDrafts[activeDownPaymentUnit] = downPaymentInput.value;
+        }
+        downPaymentInput.value = "";
+        downPaymentInput.dataset.lastValid = "";
+        downPaymentInput.disabled = true;
+        downPaymentInput.placeholder = "Auto from sale";
+      } else {
+        const wasDisabled = downPaymentInput.disabled;
+        downPaymentInput.disabled = false;
+        downPaymentInput.placeholder = DOWN_PAYMENT_PLACEHOLDERS[activeDownPaymentUnit];
+        if (wasDisabled) {
+          const restored = downPaymentDrafts[activeDownPaymentUnit] || "";
+          downPaymentInput.value = restored;
+          downPaymentInput.dataset.lastValid = restored;
+        }
+      }
+      downPaymentUnitRadios.forEach((radio) => {
+        radio.disabled = proceedsOwned;
+      });
+      downPaymentControl.classList.toggle("field-control-disabled", proceedsOwned);
+      downPaymentLabel.classList.toggle("field-disabled", proceedsOwned);
+    }
+
+    function applySellingHomeUi(enabled) {
+      isSellingHome = Boolean(enabled);
+      sellingHomeSwitch.classList.toggle("active", isSellingHome);
+      sellingHomeSwitch.setAttribute("aria-checked", isSellingHome ? "true" : "false");
+      homeSalePanel.classList.toggle("hidden", !isSellingHome);
+      if (isSellingHome) {
+        homeSalePanel.removeAttribute("aria-hidden");
+        homeSalePanel.inert = false;
+        homeSaleInputs.forEach((input) => {
+          input.disabled = false;
+        });
+      } else {
+        homeSalePanel.setAttribute("aria-hidden", "true");
+        homeSalePanel.inert = true;
+        homeSaleInputs.forEach((input) => {
+          input.disabled = true;
+        });
+      }
+      applyDownPaymentSourceUi();
+    }
+
+    function toggleSellingHome(nextEnabled) {
+      const target = Boolean(nextEnabled);
+      if (target === isSellingHome) {
+        return;
+      }
+      if (!target) {
+        homeSaleInputs.forEach((input) => {
+          homeSaleDrafts[input.id] = input.value;
+          input.value = "";
+          input.dataset.lastValid = "";
+        });
+        applySellingHomeUi(false);
+      } else {
+        applySellingHomeUi(true);
+        homeSaleInputs.forEach((input) => {
+          const restored = homeSaleDrafts[input.id] || "";
+          input.value = restored;
+          input.dataset.lastValid = restored;
+        });
+      }
+      showError("");
+      setFormStatus(
+        target
+          ? "Enter your current home sale details and select Calculate."
+          : "Current home sale turned off. Select Calculate to update.",
+        Boolean(latestState)
+      );
+      if (target && !salePriceInput.value.trim()) {
+        salePriceInput.focus();
+      }
+    }
+
     function applyDownPaymentUnitUi(unit) {
       activeDownPaymentUnit = unit === "percent" ? "percent" : "dollars";
       downPaymentUnitRadios.forEach((radio) => {
@@ -3024,7 +3713,9 @@ _PAGE_SCRIPT = r"""
         radio.setAttribute("aria-checked", selected ? "true" : "false");
         radio.tabIndex = selected ? 0 : -1;
       });
-      downPaymentInput.placeholder = DOWN_PAYMENT_PLACEHOLDERS[activeDownPaymentUnit];
+      if (!downPaymentInput.disabled) {
+        downPaymentInput.placeholder = DOWN_PAYMENT_PLACEHOLDERS[activeDownPaymentUnit];
+      }
     }
 
     function switchDownPaymentUnit(unit, shouldFocus) {
@@ -3155,7 +3846,11 @@ _PAGE_SCRIPT = r"""
       if (mode !== activeMode) {
         applyModeUi(mode);
       }
+      const isProceedsOwned = Boolean(
+        state.home_sale && state.home_sale.down_payment_source === "sale_proceeds"
+      );
       if (
+        !isProceedsOwned &&
         (state.down_payment_unit === "dollars" || state.down_payment_unit === "percent") &&
         state.down_payment_unit !== activeDownPaymentUnit
       ) {
@@ -3182,12 +3877,19 @@ _PAGE_SCRIPT = r"""
 
       latestState = state;
       if (!extraOnly) {
+        renderHomeSaleSummary(state, animate);
         renderMonthlyBreakdown(state);
         renderLoanSplit(state);
       }
       renderAmortization(state, { extraOnly, animate });
 
-      if (state.pmi_warning) {
+      const saleAlert = !isInitial ? buildSaleAlert(state) : null;
+      if (saleAlert) {
+        setSummaryFooter({
+          saleAlert,
+          announce: !extraOnly,
+        });
+      } else if (state.pmi_warning) {
         const shouldShowNotice = !isInitial && !suppressPmiNotice && !pmiNoticeDismissed;
         setSummaryFooter({
           showNotice: shouldShowNotice,
@@ -3296,12 +3998,27 @@ _PAGE_SCRIPT = r"""
     numericInputs.forEach((input) => {
       input.dataset.lastValid = "";
       input.addEventListener("input", () => {
-        if (validPartialNumber.test(input.value)) {
-          input.dataset.lastValid = input.value;
+        const cleaned = sanitizeNumericDraft(input.value);
+        if (validPartialNumber.test(cleaned)) {
+          if (input.value !== cleaned) {
+            input.value = cleaned;
+          }
+          input.dataset.lastValid = cleaned;
         } else {
           input.value = input.dataset.lastValid || "";
         }
       });
+    });
+
+    sellingHomeSwitch.addEventListener("click", () => {
+      toggleSellingHome(!isSellingHome);
+    });
+
+    useSaleProceedsCheckbox.addEventListener("change", () => {
+      useSaleProceeds = useSaleProceedsCheckbox.checked;
+      applyDownPaymentSourceUi();
+      showError("");
+      setFormStatus("Inputs changed. Select Calculate to update.", Boolean(latestState));
     });
 
     formTextInputs.forEach((input) => {
@@ -3339,31 +4056,46 @@ _PAGE_SCRIPT = r"""
       window.scrollTo(0, 0);
     });
 
-    pmiNoticeUseVaBtn.addEventListener("click", async () => {
-      const vaRadio = loanTypeRadios.find((radio) => radio.dataset.loanType === "va");
-      if (vaRadio) {
-        vaRadio.focus();
+    function buildFormPayload() {
+      const basePayload = Object.fromEntries(new FormData(form).entries());
+      basePayload.mode = activeMode;
+      basePayload.down_payment_unit =
+        isSellingHome && useSaleProceeds ? "dollars" : activeDownPaymentUnit;
+      if (isSellingHome && useSaleProceeds) {
+        basePayload.down_payment = "";
       }
-      syncLoanTypeUi("va");
+      basePayload.loan_type = activeLoanType;
+      basePayload.loan_term = activeLoanTerm;
+      if (isSellingHome) {
+        basePayload.home_sale = {
+          sale_price: salePriceInput.value,
+          mortgage_payoff: mortgagePayoffInput.value,
+          current_monthly_payment: currentMonthlyPaymentInput.value,
+          selling_cost_percent: sellingCostPercentInput.value,
+          buyer_closing_cost_percent: buyerClosingCostPercentInput.value,
+          cash_reserve: cashReserveInput.value,
+          additional_cash: additionalCashInput.value,
+          down_payment_source: useSaleProceeds ? "sale_proceeds" : "custom",
+        };
+      }
+      return basePayload;
+    }
+
+    async function submitCalculation({
+      basePayload = null,
+      extraOverride = null,
+      statusPrefix = "Updated",
+      errorFallback = "Unable to calculate mortgage estimate.",
+    } = {}) {
       showError("");
       showExtraError("");
-      pmiNoticeDismissed = false;
-      isShowingInitialDefault = false;
-
-      const basePayload = {
-        ...(lastCalculatedPayload || INITIAL_PAYLOAD),
-        loan_type: "va",
-        pmi: "0",
-      };
-      const requestPayload = { ...basePayload };
-      const activeExtra =
-        latestState && latestState.amortization && latestState.amortization.accelerated
-          ? String(latestState.amortization.accelerated.extra_monthly_principal)
-          : extraMonthlyPrincipalInput.value.trim();
-      if (activeExtra) {
-        requestPayload.extra_monthly_principal = activeExtra;
+      const resolvedBase = basePayload || buildFormPayload();
+      const requestPayload = { ...resolvedBase };
+      const extraDraft =
+        extraOverride !== null ? extraOverride : extraMonthlyPrincipalInput.value.trim();
+      if (extraDraft) {
+        requestPayload.extra_monthly_principal = extraDraft;
       }
-
       const requestId = ++calcRequestSeq;
       try {
         const response = await fetch("/api/calculate", {
@@ -3376,21 +4108,87 @@ _PAGE_SCRIPT = r"""
           return;
         }
         if (!response.ok) {
-          showError(data.error || "Unable to update VA loan estimate.");
+          showError(data.error || errorFallback);
           return;
         }
-        lastCalculatedPayload = basePayload;
+        isShowingInitialDefault = false;
+        lastCalculatedPayload = resolvedBase;
         renderState(data, { animate: true });
         const heroSummary =
           data.mode === "payment"
             ? `${formatCurrency(data.monthly_payment)}/mo`
             : `${formatCurrency(data.home_price)} max price`;
-        setFormStatus(`Updated (VA): ${heroSummary}.`, true);
+        setFormStatus(`${statusPrefix}: ${heroSummary}.`, true);
       } catch (_err) {
         if (requestId === calcRequestSeq) {
           showError("Unable to reach the Affordable server.");
         }
       }
+    }
+
+    async function applyVaLoanAndRecalculate() {
+      const vaRadio = loanTypeRadios.find((radio) => radio.dataset.loanType === "va");
+      if (vaRadio) {
+        vaRadio.focus();
+      }
+      syncLoanTypeUi("va");
+      pmiNoticeDismissed = false;
+      isShowingInitialDefault = false;
+
+      const basePayload = {
+        ...(lastCalculatedPayload || INITIAL_PAYLOAD),
+        loan_type: "va",
+        pmi: "0",
+      };
+      const activeExtra =
+        latestState && latestState.amortization && latestState.amortization.accelerated
+          ? String(latestState.amortization.accelerated.extra_monthly_principal)
+          : extraMonthlyPrincipalInput.value.trim();
+      await submitCalculation({
+        basePayload,
+        extraOverride: activeExtra,
+        statusPrefix: "Updated (VA)",
+        errorFallback: "Unable to update VA loan estimate.",
+      });
+    }
+
+    pmiNoticeUseVaBtn.addEventListener("click", applyVaLoanAndRecalculate);
+    saleNoticeUseVaBtn.addEventListener("click", applyVaLoanAndRecalculate);
+
+    saleNoticeUseProceedsBtn.addEventListener("click", async () => {
+      useSaleProceeds = true;
+      applyDownPaymentSourceUi();
+      pmiNoticeDismissed = false;
+      const prior = lastCalculatedPayload || buildFormPayload();
+      const basePayload = {
+        ...prior,
+        down_payment: "",
+        down_payment_unit: "dollars",
+        home_sale: {
+          ...(prior.home_sale || {}),
+          down_payment_source: "sale_proceeds",
+        },
+      };
+      await submitCalculation({
+        basePayload,
+        statusPrefix: "Updated (Sale Proceeds)",
+        errorFallback: "Unable to apply sale proceeds.",
+      });
+    });
+
+    handoffPriceBtn.addEventListener("click", async () => {
+      if (!latestState || latestState.mode !== "affordability" || latestState.home_price <= 0) {
+        return;
+      }
+      const testedPrice = String(latestState.home_price);
+      applyModeUi("payment");
+      homePriceInput.value = testedPrice;
+      homePriceInput.dataset.lastValid = testedPrice;
+      pmiNoticeDismissed = false;
+      await submitCalculation({
+        statusPrefix: "Testing payment",
+        errorFallback: "Unable to calculate monthly payment.",
+      });
     });
 
     pmiNoticeDismissBtn.addEventListener("click", () => {
@@ -3568,46 +4366,7 @@ _PAGE_SCRIPT = r"""
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      showError("");
-      showExtraError("");
-      const basePayload = Object.fromEntries(new FormData(form).entries());
-      basePayload.mode = activeMode;
-      basePayload.down_payment_unit = activeDownPaymentUnit;
-      basePayload.loan_type = activeLoanType;
-      basePayload.loan_term = activeLoanTerm;
-      const requestPayload = { ...basePayload };
-      const extraDraft = extraMonthlyPrincipalInput.value.trim();
-      if (extraDraft) {
-        requestPayload.extra_monthly_principal = extraDraft;
-      }
-      const requestId = ++calcRequestSeq;
-      try {
-        const response = await fetch("/api/calculate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(requestPayload),
-        });
-        const data = await response.json();
-        if (requestId !== calcRequestSeq) {
-          return;
-        }
-        if (!response.ok) {
-          showError(data.error || "Unable to calculate mortgage estimate.");
-          return;
-        }
-        isShowingInitialDefault = false;
-        lastCalculatedPayload = basePayload;
-        renderState(data, { animate: true });
-        const heroSummary =
-          data.mode === "payment"
-            ? `${formatCurrency(data.monthly_payment)}/mo`
-            : `${formatCurrency(data.home_price)} max price`;
-        setFormStatus(`Updated: ${heroSummary}.`, true);
-      } catch (_err) {
-        if (requestId === calcRequestSeq) {
-          showError("Unable to reach the Affordable server.");
-        }
-      }
+      await submitCalculation();
     });
 
     resetButton.addEventListener("click", () => {
@@ -3616,6 +4375,9 @@ _PAGE_SCRIPT = r"""
       form.reset();
       downPaymentDrafts.dollars = "";
       downPaymentDrafts.percent = "";
+      Object.keys(homeSaleDrafts).forEach((key) => {
+        homeSaleDrafts[key] = "";
+      });
       conventionalPmiDraft = "";
       numericInputs.forEach((input) => {
         input.value = "";
@@ -3625,9 +4387,12 @@ _PAGE_SCRIPT = r"""
       applyDownPaymentUnitUi(activeDownPaymentUnit);
       applyLoanTypeUi(activeLoanType);
       applyLoanTermUi(DEFAULT_LOAN_TERM);
+      applySellingHomeUi(isSellingHome);
       clearSummary({
         statusMessage: "Inputs cleared. Select Calculate to estimate.",
-        summaryMessage: "Inputs cleared. Leave any field blank for defaults and select Calculate.",
+        summaryMessage: isSellingHome
+          ? "Inputs cleared. Enter your Expected Sale Price and select Calculate."
+          : "Inputs cleared. Leave any field blank for defaults and select Calculate.",
         closeSchedule: true,
       });
     });
@@ -3659,6 +4424,8 @@ def _build_html_document(
     tax_placeholder = _format_default(defaults.property_tax)
     pmi_placeholder = _format_default(defaults.pmi, decimals=2)
     insurance_placeholder = _format_default(defaults.house_insurance)
+    selling_cost_placeholder = _format_default(defaults.selling_cost_percent)
+    buyer_closing_placeholder = _format_default(defaults.buyer_closing_cost_percent)
     default_term_str = str(default_term)
 
     return f"""<!DOCTYPE html>
@@ -3728,6 +4495,87 @@ def _build_html_document(
                       tabindex="-1">Find Monthly Payment</button>
             </div>
 
+            <button id="sellingHomeSwitch" type="button" role="switch"
+                    class="sale-toggle-bar" aria-checked="false"
+                    aria-controls="homeSalePanel">
+              <span class="sale-toggle-copy">
+                <span class="sale-toggle-title">Selling a current home?</span>
+                <span class="sale-toggle-sub">Estimate sale proceeds, cash to close &amp; monthly change</span>
+              </span>
+              <span class="switch-track" aria-hidden="true">
+                <span class="switch-thumb"></span>
+              </span>
+            </button>
+
+            <div id="homeSalePanel" class="home-sale-panel hidden" aria-hidden="true" inert>
+              <div class="form-grid">
+                <div class="field field-full">
+                  <label class="field-label" for="salePrice">Expected Sale Price</label>
+                  <div class="field-control">
+                    <input id="salePrice" type="text" inputmode="decimal"
+                           placeholder="e.g. 450000" autocomplete="off" disabled>
+                    <span class="field-unit">$</span>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label class="field-label" for="mortgagePayoff">Mortgage Payoff</label>
+                  <div class="field-control">
+                    <input id="mortgagePayoff" type="text" inputmode="decimal"
+                           placeholder="0" autocomplete="off" disabled>
+                    <span class="field-unit">$</span>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label class="field-label" for="currentMonthlyPayment">Current Payment</label>
+                  <div class="field-control">
+                    <input id="currentMonthlyPayment" type="text" inputmode="decimal"
+                           placeholder="Optional" autocomplete="off" disabled>
+                    <span class="field-unit">$/mo</span>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label class="field-label" for="sellingCostPercent">Selling Costs</label>
+                  <div class="field-control">
+                    <input id="sellingCostPercent" type="text" inputmode="decimal"
+                           maxlength="6" placeholder="{selling_cost_placeholder}"
+                           autocomplete="off" disabled>
+                    <span class="field-unit">%</span>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label class="field-label" for="buyerClosingCostPercent">Buyer Closing Costs</label>
+                  <div class="field-control">
+                    <input id="buyerClosingCostPercent" type="text" inputmode="decimal"
+                           maxlength="6" placeholder="{buyer_closing_placeholder}"
+                           autocomplete="off" disabled>
+                    <span class="field-unit">%</span>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label class="field-label" for="cashReserve">Cash to Keep</label>
+                  <div class="field-control">
+                    <input id="cashReserve" type="text" inputmode="decimal"
+                           placeholder="0" autocomplete="off" disabled>
+                    <span class="field-unit">$</span>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label class="field-label" for="additionalCash">Additional Cash</label>
+                  <div class="field-control">
+                    <input id="additionalCash" type="text" inputmode="decimal"
+                           placeholder="0" autocomplete="off" disabled>
+                    <span class="field-unit">$</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <div id="calculatorFormFields" class="form-grid" role="tabpanel"
                  aria-labelledby="affordabilityModeTab">
               <div id="monthlyPaymentField" class="field field-full">
@@ -3778,8 +4626,15 @@ def _build_html_document(
               </div>
 
               <div class="field">
-                <label class="field-label" for="downPayment">Down Payment</label>
-                <div class="field-control">
+                <div class="field-label-row">
+                  <label id="downPaymentLabel" class="field-label"
+                         for="downPayment">Down Payment</label>
+                  <label id="useProceedsToggleWrap" class="inline-check hidden">
+                    <input id="useSaleProceedsCheckbox" type="checkbox" checked>
+                    <span>Use proceeds</span>
+                  </label>
+                </div>
+                <div id="downPaymentControl" class="field-control">
                   <input id="downPayment" name="down_payment" type="text"
                          inputmode="decimal" placeholder="{down_payment_placeholder}"
                          autocomplete="off">
@@ -3880,8 +4735,35 @@ def _build_html_document(
                 <div class="summary-hero-main">
                   <span id="heroLabel" class="overline">Your Max House Price</span>
                   <div id="heroValue" class="hero-value">$0</div>
+                  <div id="heroSubRow" class="hero-delta-row hidden">
+                    <span id="paymentDeltaBadge" class="payment-delta hidden"></span>
+                    <button id="handoffPriceBtn" type="button"
+                            class="handoff-link-btn hidden"></button>
+                  </div>
                 </div>
                 <div id="downPaymentHeader" class="down-payment-note">Down Payment: &#8212;</div>
+              </div>
+
+              <div id="homeSaleSummary" class="home-sale-summary hidden"
+                   aria-label="Home sale and cash to close">
+                <div class="stat-strip sale-waterfall-strip">
+                  <div class="stat-cell">
+                    <div class="metric-label">Net Sale Proceeds</div>
+                    <div id="saleNetProceeds" class="metric-value">$0</div>
+                    <div id="saleNetProceedsSub" class="metric-sub"></div>
+                  </div>
+                  <div class="stat-cell">
+                    <div class="metric-label">Cash to Close</div>
+                    <div id="saleCashToClose" class="metric-value">$0</div>
+                    <div id="saleCashToCloseSub" class="metric-sub"></div>
+                  </div>
+                  <div class="stat-cell">
+                    <div id="saleCashOutcomeLabel" class="metric-label">Cash Left Over</div>
+                    <div id="saleCashOutcome" class="metric-value">$0</div>
+                    <div id="saleCashOutcomeSub" class="metric-sub"></div>
+                  </div>
+                </div>
+                <div id="saleMoveContext" class="sale-move-context"></div>
               </div>
 
               <div id="monthlyBreakdown" class="monthly-breakdown">
@@ -3960,6 +4842,29 @@ def _build_html_document(
                             stroke-width="1.75" stroke-linecap="round"/>
                     </svg>
                   </button>
+                </div>
+              </div>
+              <div id="saleNotice"
+                   class="callout callout-warn summary-notice slot-item is-hidden-slot"
+                   role="region" aria-label="Home sale cash notice" aria-hidden="true" inert>
+                <div class="notice-main">
+                  <svg class="callout-icon" width="16" height="16" viewBox="0 0 20 20"
+                       fill="none" aria-hidden="true">
+                    <path d="M10 3.25L17.25 16H2.75L10 3.25Z" stroke="currentColor"
+                          stroke-width="1.75" stroke-linejoin="round"/>
+                    <path d="M10 8V11.25M10 13.75H10.01" stroke="currentColor"
+                          stroke-width="1.75" stroke-linecap="round"/>
+                  </svg>
+                  <div class="notice-body">
+                    <strong id="saleNoticeTitle" class="notice-title">Cash Shortfall:</strong>
+                    <span id="saleNoticeMessage"></span>
+                  </div>
+                </div>
+                <div id="saleNoticeActions" class="notice-actions hidden">
+                  <button id="saleNoticeUseProceedsBtn" type="button"
+                          class="btn btn-secondary btn-sm btn-warn hidden">Use Sale Proceeds</button>
+                  <button id="saleNoticeUseVaBtn" type="button"
+                          class="btn btn-secondary btn-sm btn-warn hidden">Use VA Loan</button>
                 </div>
               </div>
             </div>
