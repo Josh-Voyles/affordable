@@ -7,13 +7,13 @@ import time
 import unittest
 from typing import Any, cast
 
-from models.affordability_calculator import (
+from models.amortization import calculate_amortization_schedule
+from models.mortgage import (
     CalculatorMode,
     DownPaymentUnit,
     LoanAssumptions,
     LoanType,
     calculate_affordability,
-    calculate_amortization_schedule,
     calculate_monthly_breakdown,
 )
 from models.sell_and_buy import (
@@ -424,15 +424,59 @@ class TestSellAndBuyCalculator(unittest.TestCase):
         ]
         for bad in invalid_cases:
             with self.subTest(bad=bad):
-                with self.assertRaises((ValueError, TypeError)):
+                with self.assertRaises(ValueError):
                     calculate_sell_and_buy_payment(400_000.0, base, bad)
-                with self.assertRaises((ValueError, TypeError)):
+                with self.assertRaises(ValueError):
                     calculate_sell_and_buy_affordability(3_000.0, base, bad)
 
         with self.assertRaises(ValueError):
             calculate_sell_and_buy_payment(
                 1e308, base, HomeSaleAssumptions(400_000.0, buyer_closing_cost_percent=3.0)
             )
+
+    def test_va_effective_assumptions_normalizes_pmi_to_zero(self) -> None:
+        va_assumptions = LoanAssumptions(
+            down_payment=10.0,
+            interest_rate=6.0,
+            loan_term=30.0,
+            hoa_monthly=200.0,
+            property_tax=1.0,
+            house_insurance=0.5,
+            pmi=0.85,
+            down_payment_unit=DownPaymentUnit.PERCENT,
+            loan_type=LoanType.VA,
+        )
+        proceeds_sale = HomeSaleAssumptions(
+            sale_price=400_000.0,
+            mortgage_payoff=250_000.0,
+            down_payment_source=DownPaymentSource.SALE_PROCEEDS,
+        )
+        custom_sale = HomeSaleAssumptions(
+            sale_price=400_000.0,
+            mortgage_payoff=250_000.0,
+            down_payment_source=DownPaymentSource.CUSTOM,
+        )
+        for label, result in (
+            ("payment_proceeds", calculate_sell_and_buy_payment(500_000.0, va_assumptions, proceeds_sale)),
+            ("payment_custom", calculate_sell_and_buy_payment(500_000.0, va_assumptions, custom_sale)),
+            (
+                "affordability_proceeds",
+                calculate_sell_and_buy_affordability(3_000.0, va_assumptions, proceeds_sale),
+            ),
+            (
+                "affordability_custom",
+                calculate_sell_and_buy_affordability(3_000.0, va_assumptions, custom_sale),
+            ),
+        ):
+            with self.subTest(case=label):
+                self.assertEqual(result.effective_assumptions.loan_type, LoanType.VA)
+                self.assertEqual(result.effective_assumptions.pmi, 0.0)
+                self.assertEqual(result.mortgage.monthly_breakdown.pmi, 0)
+                amort = calculate_amortization_schedule(
+                    result.mortgage, result.effective_assumptions
+                )
+                assert amort is not None
+                self.assertIsNone(amort.pmi_dropoff)
 
 
 if __name__ == "__main__":

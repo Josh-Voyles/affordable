@@ -1,46 +1,55 @@
 # Affordable
 
-Affordable is a dual-mode mortgage calculator built with Python's standard library. Estimate either the maximum house price that fits your monthly budget (**Find Home Price**) or the monthly payment for a given house price (**Find Monthly Payment**), along with a monthly cost breakdown, total loan cost, principal, and interest.
+Affordable is a dual-mode mortgage calculator built with the Python standard library. Estimate the maximum home price that fits a monthly housing budget (**Find Home Price**) or the monthly payment for a purchase price (**Find Monthly Payment**), including optional current-home sale proceeds, a monthly cost breakdown, lifetime totals, and an interactive loan amortization schedule.
 
 ## Requirements
 
-- Python 3.9 or later (standard library only, no third-party packages required)
+- Python 3.11 or later (tested in CI on Python 3.11 and 3.12; standard library only, no third-party runtime packages required)
 
 ## Run Affordable
 
-From the repository root, run:
+From the repository root, start the web server:
 
 ```bash
 python3 affordable/main.py
 ```
 
-Affordable starts an HTTP server at `http://127.0.0.1:8000/`. Open that URL in your web browser, and press `Ctrl+C` in the terminal to stop the server.
+Affordable listens at `http://127.0.0.1:8000/`. Open that URL in a web browser, and press `Ctrl+C` in the terminal to stop the server.
 
 Optional flags:
 
-- `--host <address>`: Bind a specific host address (default `127.0.0.1`).
-- `--port <number>`: Bind a specific port (default `8000`).
+- `--host <address>` binds a specific host address (default `127.0.0.1`).
+- `--port <number>` binds a specific port (default `8000`).
 
-## Run Tests
+## Run tests and lint
 
 From the repository root, run the standard-library test suite:
 
 ```bash
-python3 -m unittest discover -s affordable/tests -t affordable
+python3 -m unittest discover -s affordable/tests -t affordable -v
 ```
 
-## Key Features
+Run the same `flake8` checks that CI enforces:
 
-- **Dual-mode mortgage calculation**: Toggle between **Find Home Price** (reverse affordability from a target monthly payment) and **Find Monthly Payment** (standard payment from a home price) while keeping shared loan inputs.
-- **Conventional and VA loan types**: Select **VA** to disable PMI and suppress the inline PMI notice, or stay on **Conventional** with non-blocking PMI guidance when putting less than 20% down.
-- **Flexible down payment units**: Enter your down payment in dollars (`$`) or as a percentage of the home price (`%`) in both modes.
-- **Full monthly cost breakdown**: Include and display principal and interest, property taxes, homeowner's insurance, HOA fees, and PMI.
-- **Built-in user guide**: Read mortgage term explanations and step-by-step instructions inside the app.
-- **Zero external dependencies**: Runs using Python's built-in `http.server` and `unittest` modules.
-
-## File Structure
-
+```bash
+flake8 affordable --count --select=E9,F63,F7,F82 --show-source --statistics
+flake8 affordable --count --max-complexity=10 --max-line-length=127 --statistics
 ```
+
+## Key features
+
+- **Dual-mode mortgage calculation.** Switch between **Find Home Price** and **Find Monthly Payment** while preserving shared loan assumptions, down payment unit, loan type, and current-home sale inputs.
+- **Sell-and-buy transition planning.** Toggle **Selling a current home?** to calculate net sale proceeds, buyer closing costs, cash left over or shortfall, reserve shortfall, and monthly payment delta, or apply a custom down payment target.
+- **Conventional and VA loan types.** Select **VA** to disable PMI and suppress PMI warnings, or use **Conventional** with inline PMI guidance below 20% down.
+- **Flexible down payment units.** Enter down payments in dollars (`$`) or as a percentage (`%`) in either mode.
+- **Monthly cost breakdown and lifetime totals.** Inspect principal and interest, property tax, homeowner's insurance, HOA fees, and PMI as whole-dollar amounts and percentage shares alongside total loan cost, principal, and interest.
+- **Interactive loan amortization and extra principal simulator.** Explore balance, equity, and cumulative interest by year, view conventional 80% and 78% LTV PMI drop-off milestones, simulate extra monthly principal savings, and expand yearly or monthly schedules.
+- **Built-in user guide.** Read mortgage term explanations and step-by-step instructions directly in the application.
+- **Zero external runtime dependencies.** Uses Python's built-in `http.server` and `unittest` modules with static CSS and native ES modules served under a strict Content Security Policy.
+
+## File structure
+
+```text
 .
 ├── CONTRIBUTING.md
 ├── LICENSE
@@ -51,24 +60,46 @@ python3 -m unittest discover -s affordable/tests -t affordable
     ├── main.py
     ├── models
     │   ├── __init__.py
-    │   └── affordability_calculator.py
+    │   ├── amortization.py
+    │   ├── mortgage.py
+    │   ├── scenario.py
+    │   └── sell_and_buy.py
     ├── tests
     │   ├── __init__.py
     │   ├── test_models
     │   │   ├── __init__.py
-    │   │   └── test_affordability_calculator.py
+    │   │   ├── test_amortization.py
+    │   │   ├── test_mortgage.py
+    │   │   ├── test_scenario.py
+    │   │   └── test_sell_and_buy.py
     │   └── test_views
     │       ├── __init__.py
+    │       ├── test_api.py
+    │       ├── test_markdown_renderer.py
+    │       ├── test_page.py
     │       └── test_web_app.py
     └── views
         ├── __init__.py
+        ├── api.py
         ├── markdown_renderer.py
+        ├── page.py
+        ├── static
+        │   ├── js
+        │   │   ├── amortization.js
+        │   │   ├── amortization_chart.js
+        │   │   ├── app.js
+        │   │   ├── form.js
+        │   │   ├── summary.js
+        │   │   └── utils.js
+        │   └── styles.css
+        ├── templates
+        │   └── index.html
         └── web_app.py
 ```
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development workflow instructions.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, testing, linting, and pull request steps.
 
 ## Contributors
 
@@ -79,4 +110,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development workflow instructions.
 
 ## License
 
-This project is licensed under the GPL-3.0 license. See [LICENSE](LICENSE) for details.
+This project is licensed under the GPL-3.0 license. Read [LICENSE](LICENSE) for full terms.

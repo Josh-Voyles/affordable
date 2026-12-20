@@ -36,62 +36,75 @@ def _wrap_bare_url(url: str) -> str:
     return f'<a href="{url}" target="_blank" rel="noopener noreferrer">{url}</a>{trailing}'
 
 
-def render_markdown(markdown_text: str) -> str:
-    """Convert headings, lists, paragraphs, and inline formatting into safe HTML."""
-    output: list[str] = []
-    paragraph_lines: list[str] = []
-    active_list: str | None = None
+def _match_list_item(line: str) -> tuple[str, str] | None:
+    unordered_match = UNORDERED_ITEM_RE.match(line)
+    if unordered_match:
+        return ("ul", unordered_match.group(1))
+    ordered_match = ORDERED_ITEM_RE.match(line)
+    if ordered_match:
+        return ("ol", ordered_match.group(1))
+    return None
 
-    def flush_paragraph() -> None:
-        if paragraph_lines:
-            joined = " ".join(paragraph_lines)
-            output.append(f"<p>{render_inline(joined)}</p>")
-            paragraph_lines.clear()
 
-    def close_list() -> None:
-        nonlocal active_list
-        if active_list is not None:
-            output.append(f"</{active_list}>")
-            active_list = None
+class _MarkdownBlockBuilder:
+    def __init__(self) -> None:
+        self.output: list[str] = []
+        self.paragraph_lines: list[str] = []
+        self.active_list: str | None = None
 
-    for raw_line in markdown_text.splitlines():
+    def flush_paragraph(self) -> None:
+        if self.paragraph_lines:
+            joined = " ".join(self.paragraph_lines)
+            self.output.append(f"<p>{render_inline(joined)}</p>")
+            self.paragraph_lines.clear()
+
+    def close_list(self) -> None:
+        if self.active_list is not None:
+            self.output.append(f"</{self.active_list}>")
+            self.active_list = None
+
+    def append_list_item(self, list_tag: str, text: str) -> None:
+        self.flush_paragraph()
+        if self.active_list != list_tag:
+            self.close_list()
+            self.output.append(f"<{list_tag}>")
+            self.active_list = list_tag
+        self.output.append(f"<li>{render_inline(text)}</li>")
+
+    def append_line(self, raw_line: str) -> None:
         line = raw_line.strip()
         if not line:
-            flush_paragraph()
-            close_list()
-            continue
+            self.flush_paragraph()
+            self.close_list()
+            return
 
         heading_match = HEADING_RE.match(line)
         if heading_match:
-            flush_paragraph()
-            close_list()
+            self.flush_paragraph()
+            self.close_list()
             level = len(heading_match.group(1))
-            output.append(f"<h{level}>{render_inline(heading_match.group(2))}</h{level}>")
-            continue
+            self.output.append(
+                f"<h{level}>{render_inline(heading_match.group(2))}</h{level}>"
+            )
+            return
 
-        unordered_match = UNORDERED_ITEM_RE.match(line)
-        if unordered_match:
-            flush_paragraph()
-            if active_list != "ul":
-                close_list()
-                output.append("<ul>")
-                active_list = "ul"
-            output.append(f"<li>{render_inline(unordered_match.group(1))}</li>")
-            continue
+        list_item = _match_list_item(line)
+        if list_item is not None:
+            self.append_list_item(*list_item)
+            return
 
-        ordered_match = ORDERED_ITEM_RE.match(line)
-        if ordered_match:
-            flush_paragraph()
-            if active_list != "ol":
-                close_list()
-                output.append("<ol>")
-                active_list = "ol"
-            output.append(f"<li>{render_inline(ordered_match.group(1))}</li>")
-            continue
+        self.close_list()
+        self.paragraph_lines.append(line)
 
-        close_list()
-        paragraph_lines.append(line)
+    def render(self) -> str:
+        self.flush_paragraph()
+        self.close_list()
+        return "\n".join(self.output)
 
-    flush_paragraph()
-    close_list()
-    return "\n".join(output)
+
+def render_markdown(markdown_text: str) -> str:
+    """Convert headings, lists, paragraphs, and inline formatting into safe HTML."""
+    builder = _MarkdownBlockBuilder()
+    for raw_line in markdown_text.splitlines():
+        builder.append_line(raw_line)
+    return builder.render()
