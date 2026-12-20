@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{escaped_title}}</title>
-  <style>{{inline_styles}}  </style>
+  <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
   <div class="app-shell">
@@ -475,8 +475,7 @@
                 </div>
                 <div class="readout-cell">
                   <span class="readout-label">
-                    <span class="swatch" style="background: var(--viz-balance);"
-                          aria-hidden="true"></span>
+                    <span class="swatch swatch-balance" aria-hidden="true"></span>
                     <span>Balance</span>
                   </span>
                   <span id="readoutBalanceVal" class="readout-val">&#8212;</span>
@@ -497,8 +496,7 @@
                 </div>
                 <div id="readoutAccelCell" class="readout-cell is-inactive">
                   <span class="readout-label">
-                    <span class="swatch" style="background: var(--viz-accelerated);"
-                          aria-hidden="true"></span>
+                    <span class="swatch swatch-accelerated" aria-hidden="true"></span>
                     <span>With Extra</span>
                   </span>
                   <span id="readoutAccelVal" class="readout-val">&#8212;</span>
@@ -643,14 +641,7 @@
     </main>
   </div>
 
-  <script>
-    const DEFAULT_LOAN_TERM = "{{default_term_str}}";
-    const DEFAULT_PMI_PLACEHOLDER = "{{pmi_placeholder}}";
-    const DEFAULT_PMI_WARNING = {{default_pmi_warning_json}};
-    const DOWN_PAYMENT_PLACEHOLDERS = {
-      dollars: "{{down_payment_placeholder}}",
-      percent: "{{down_payment_percent_placeholder}}",
-    };
-    const INITIAL_STATE = {{initial_state_json}};{{inline_script}}  </script>
+  <script id="appBootstrap" type="application/json">{{bootstrap_json}}</script>
+  <script type="module" src="/static/js/app.js"></script>
 </body>
 </html>

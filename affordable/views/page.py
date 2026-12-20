@@ -1,4 +1,4 @@
-"""HTML page rendering, guide loading, and inline JSON serialization."""
+"""HTML page rendering, static asset allowlist, guide loading, and JSON escaping."""
 
 from __future__ import annotations
 
@@ -23,8 +23,23 @@ MISSING_GUIDE_MESSAGE = (
 _VIEWS_DIR = Path(__file__).resolve().parent
 DEFAULT_GUIDE_PATH = _VIEWS_DIR.parent / "docs" / "user_guide.md"
 _INDEX_TEMPLATE_PATH = _VIEWS_DIR / "templates" / "index.html"
-_STYLES_PATH = _VIEWS_DIR / "static" / "styles.css"
-_SCRIPT_PATH = _VIEWS_DIR / "static" / "js" / "app.js"
+_STATIC_DIR = _VIEWS_DIR / "static"
+_JS_DIR = _STATIC_DIR / "js"
+_CSS_CONTENT_TYPE = "text/css; charset=utf-8"
+_JS_CONTENT_TYPE = "text/javascript; charset=utf-8"
+
+STATIC_ASSETS: dict[str, tuple[Path, str]] = {
+    "/static/styles.css": (_STATIC_DIR / "styles.css", _CSS_CONTENT_TYPE),
+    "/static/js/utils.js": (_JS_DIR / "utils.js", _JS_CONTENT_TYPE),
+    "/static/js/form.js": (_JS_DIR / "form.js", _JS_CONTENT_TYPE),
+    "/static/js/summary.js": (_JS_DIR / "summary.js", _JS_CONTENT_TYPE),
+    "/static/js/amortization_chart.js": (
+        _JS_DIR / "amortization_chart.js",
+        _JS_CONTENT_TYPE,
+    ),
+    "/static/js/amortization.js": (_JS_DIR / "amortization.js", _JS_CONTENT_TYPE),
+    "/static/js/app.js": (_JS_DIR / "app.js", _JS_CONTENT_TYPE),
+}
 
 _TEMPLATE_TOKEN_RE = re.compile(r"\{\{([a-zA-Z0-9_]+)\}\}")
 
@@ -100,18 +115,24 @@ def _build_template_context(
     term_options: str,
     term_buttons: str,
     guide_html: str,
-    initial_state_json: str,
+    initial_state: Mapping[str, object],
 ) -> dict[str, str]:
+    bootstrap = {
+        "default_loan_term": str(default_term),
+        "default_pmi_placeholder": _format_default(defaults.pmi, decimals=2),
+        "default_pmi_warning": PMI_WARNING_MESSAGE,
+        "down_payment_placeholders": {
+            "dollars": _format_default(defaults.down_payment),
+            "percent": _format_default(defaults.down_payment_percent),
+        },
+        "initial_state": initial_state,
+    }
     return {
         "escaped_title": html.escape(title),
         "escaped_pmi_warning": html.escape(PMI_WARNING_MESSAGE),
-        "default_pmi_warning_json": serialize_inline_json(PMI_WARNING_MESSAGE),
         "monthly_placeholder": _format_default(defaults.monthly_payment),
         "home_price_placeholder": _format_default(defaults.home_price),
         "down_payment_placeholder": _format_default(defaults.down_payment),
-        "down_payment_percent_placeholder": _format_default(
-            defaults.down_payment_percent
-        ),
         "interest_placeholder": _format_default(defaults.interest_rate),
         "hoa_placeholder": _format_default(defaults.hoa_monthly),
         "tax_placeholder": _format_default(defaults.property_tax),
@@ -121,13 +142,10 @@ def _build_template_context(
         "buyer_closing_placeholder": _format_default(
             defaults.buyer_closing_cost_percent
         ),
-        "default_term_str": str(default_term),
         "term_options": term_options,
         "term_buttons": term_buttons,
         "guide_html": guide_html,
-        "initial_state_json": initial_state_json,
-        "inline_styles": _STYLES_PATH.read_text(encoding="utf-8"),
-        "inline_script": _SCRIPT_PATH.read_text(encoding="utf-8"),
+        "bootstrap_json": serialize_inline_json(bootstrap),
     }
 
 
@@ -159,7 +177,7 @@ def render_page(
         term_options=term_options,
         term_buttons=term_buttons,
         guide_html=guide_html,
-        initial_state_json=serialize_inline_json(initial_state),
+        initial_state=initial_state,
     )
     template = _INDEX_TEMPLATE_PATH.read_text(encoding="utf-8")
     return render_template(template, context)

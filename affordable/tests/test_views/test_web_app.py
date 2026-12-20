@@ -283,14 +283,28 @@ class TestAffordableWebApp(unittest.TestCase):
         self.assertEqual(state["down_payment_label"], "Down Payment: 0%")
         self.assertEqual(state["pmi_warning"], PMI_WARNING_MESSAGE)
 
+    def _get_text(self, path: str) -> str:
+        response = self.app.handle_request("GET", path)
+        self.assertEqual(response.status, HTTPStatus.OK, msg=path)
+        return response.body.decode("utf-8")
+
+    def _extract_bootstrap(self, page: str) -> dict[str, Any]:
+        marker = '<script id="appBootstrap" type="application/json">'
+        start = page.index(marker) + len(marker)
+        end = page.index("</script>", start)
+        return cast(dict[str, Any], json.loads(page[start:end]))
+
     def test_blank_down_payment_defaults_to_zero_in_both_units(self) -> None:
         page = self.app.handle_request("GET", "/").body.decode("utf-8")
         self.assertRegex(
             page,
             r'<input id="downPayment"[^>]*placeholder="0"',
         )
-        self.assertIn('dollars: "0",', page)
-        self.assertIn('percent: "0",', page)
+        bootstrap = self._extract_bootstrap(page)
+        self.assertEqual(
+            bootstrap["down_payment_placeholders"],
+            {"dollars": "0", "percent": "0"},
+        )
 
         for unit, expected_label in (
             ("dollars", "Down Payment: 0%"),
@@ -442,12 +456,14 @@ class TestAffordableWebApp(unittest.TestCase):
         self.assertIn('aria-checked="true"', page)
         self.assertIn('aria-checked="false"', page)
         self.assertIn("seg-control-attached", page)
-        self.assertIn("downPaymentDrafts", page)
+        self.assertIn("downPaymentDrafts", self._get_text("/static/js/form.js"))
 
     def test_index_renders_minimalist_workspace_and_loan_term_switch(self) -> None:
         response = self.app.handle_request("GET", "/")
         self.assertEqual(response.status, HTTPStatus.OK)
         page = response.body.decode("utf-8")
+        self.assertIn('<link rel="stylesheet" href="/static/styles.css">', page)
+        styles = self._get_text("/static/styles.css")
         self.assertIn('class="topbar"', page)
         self.assertIn('class="calculator-workspace"', page)
         self.assertIn('id="summaryCard"', page)
@@ -457,8 +473,8 @@ class TestAffordableWebApp(unittest.TestCase):
         self.assertIn('data-loan-term="30"', page)
         self.assertIn('data-loan-term="15"', page)
         self.assertIn('id="loanTerm"', page)
-        self.assertIn("--accent: #0F6B63;", page)
-        self.assertNotIn("#b14138", page)
+        self.assertIn("--accent: #0F6B63;", styles)
+        self.assertNotIn("#b14138", styles)
         calc_start = page.index('id="calculatorPage"')
         guide_start = page.index('id="guidePage"')
         summary_pos = page.index('id="summaryCard"')
@@ -634,8 +650,8 @@ class TestAffordableWebApp(unittest.TestCase):
         self.assertIn('data-loan-type="va"', page)
         self.assertIn("Conventional", page)
         self.assertIn(">VA</button>", page)
-        self.assertIn("conventionalPmiDraft", page)
-        self.assertIn("pmiNoticeDismissed", page)
+        self.assertIn("conventionalPmiDraft", self._get_text("/static/js/form.js"))
+        self.assertIn("pmiNoticeDismissed", self._get_text("/static/js/summary.js"))
 
     def test_va_loan_suppresses_pmi_and_warning_across_modes_and_units(self) -> None:
         cases = [
@@ -928,16 +944,21 @@ class TestAffordableWebApp(unittest.TestCase):
         response = self.app.handle_request("GET", "/")
         self.assertEqual(response.status, HTTPStatus.OK)
         page = response.body.decode("utf-8")
+        styles = self._get_text("/static/styles.css")
 
-        self.assertIn("scrollbar-gutter: stable;", page)
-        self.assertIn("animation-duration: 0.001ms !important;", page)
-        self.assertIn("transition-delay: 0s !important;", page)
+        self.assertIn("scrollbar-gutter: stable;", styles)
+        self.assertIn("animation-duration: 0.001ms !important;", styles)
+        self.assertIn("transition-delay: 0s !important;", styles)
         self.assertIn('id="monthlyBreakdown" class="monthly-breakdown"', page)
         self.assertIn('id="loanSplitWrap" class="loan-split"', page)
         self.assertIn('id="amortizationCard" class="card results-card"', page)
         self.assertIn('id="extraSavingsSummary" class="stat-strip savings-strip is-idle"', page)
         self.assertIn('id="clearExtraButton" type="button"', page)
-        self.assertNotIn('id="clearExtraButton" type="button"\n                          class="btn btn-secondary hidden"', page)
+        self.assertNotIn(
+            'id="clearExtraButton" type="button"\n'
+            '                          class="btn btn-secondary hidden"',
+            page,
+        )
         self.assertIn('id="pmiDropoffBanner" class="callout callout-info milestone-banner is-neutral"', page)
         self.assertIn('id="accelLegendItem" class="chart-legend-item is-inactive"', page)
         self.assertIn('id="scheduleSeriesSwitch" class="seg-control schedule-toggle"', page)
@@ -948,6 +969,7 @@ class TestAffordableWebApp(unittest.TestCase):
         self.assertIn('id="amortCursorLayer"', page)
         self.assertIn('role="region" aria-label="PMI notice" aria-hidden="true" inert', page)
         self.assertIn(f'<span id="pmiNoticeMessage">{PMI_WARNING_MESSAGE}</span>', page)
+        self.assertIn('<script type="module" src="/static/js/app.js"></script>', page)
 
         calc_btn_pos = page.index('id="calculateButton"')
         err_banner_pos = page.index('id="errorBanner"')
@@ -959,10 +981,7 @@ class TestAffordableWebApp(unittest.TestCase):
         self.assertLess(amort_ws_pos, pmi_dropoff_pos)
         self.assertLess(pmi_dropoff_pos, schedule_pos)
 
-        initial_marker = "const INITIAL_STATE = "
-        start = page.index(initial_marker) + len(initial_marker)
-        end = page.index(";", start)
-        embedded_initial = json.loads(page[start:end])
+        embedded_initial = self._extract_bootstrap(page)["initial_state"]
         self.assertEqual(
             embedded_initial,
             calculate_payload({}, self.app.defaults).to_dict(),
@@ -1001,7 +1020,7 @@ class TestAffordableWebApp(unittest.TestCase):
         self.assertIn('id="saleNotice"', page)
         self.assertIn('id="saleNoticeUseProceedsBtn"', page)
         self.assertIn('id="handoffPriceBtn"', page)
-        self.assertIn("sanitizeNumericDraft", page)
+        self.assertIn("sanitizeNumericDraft", self._get_text("/static/js/utils.js"))
         self.assertIn("Selling a current home?", page)
 
     def test_sell_and_buy_api_proceeds_payment_and_amortization_sync(self) -> None:

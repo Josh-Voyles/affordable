@@ -797,8 +797,10 @@
       border-radius: var(--radius-swatch);
       flex-shrink: 0;
     }
+    .swatch-balance { background: var(--viz-balance); }
     .swatch-principal { background: var(--viz-principal); }
     .swatch-interest { background: var(--viz-interest); }
+    .swatch-accelerated { background: var(--viz-accelerated); }
     .swatch-line {
       display: inline-block;
       width: 16px;

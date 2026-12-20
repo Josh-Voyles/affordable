@@ -22,6 +22,7 @@ from views.page import (
     APP_TITLE,
     DEFAULT_GUIDE_PATH,
     MISSING_GUIDE_MESSAGE,
+    STATIC_ASSETS,
     load_guide,
     render_page,
     serialize_inline_json,
@@ -30,6 +31,15 @@ from views.page import (
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 MAX_REQUEST_BODY_BYTES = 16_384
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self'; "
+    "img-src 'self' data:; "
+    "object-src 'none'; "
+    "base-uri 'none'; "
+    "frame-ancestors 'none'"
+)
 
 
 @dataclass(frozen=True)
@@ -61,15 +71,28 @@ class AffordableWebApp:
             return self._handle_index(method)
         if route == "/api/calculate":
             return self._handle_calculate(method, body)
+        if route in STATIC_ASSETS:
+            return self._handle_static(method, route)
         return self._json_response(HTTPStatus.NOT_FOUND, {"error": "Not found."})
 
     def _handle_index(self, method: str) -> HttpResponse:
-        if method != "GET":
+        if method not in ("GET", "HEAD"):
             return self._method_not_allowed()
         return HttpResponse(
             status=HTTPStatus.OK,
             content_type="text/html; charset=utf-8",
             body=self.render_page().encode("utf-8"),
+            headers=(("Content-Security-Policy", CONTENT_SECURITY_POLICY),),
+        )
+
+    def _handle_static(self, method: str, route: str) -> HttpResponse:
+        if method not in ("GET", "HEAD"):
+            return self._method_not_allowed()
+        asset_path, content_type = STATIC_ASSETS[route]
+        return HttpResponse(
+            status=HTTPStatus.OK,
+            content_type=content_type,
+            body=asset_path.read_bytes(),
         )
 
     def _handle_calculate(self, method: str, body: bytes) -> HttpResponse:
@@ -140,6 +163,9 @@ class AffordableRequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         self._dispatch("GET")
+
+    def do_HEAD(self) -> None:
+        self._dispatch("HEAD", include_body=False)
 
     def do_POST(self) -> None:
         self._dispatch("POST")
@@ -240,6 +266,7 @@ __all__ = [
     "APP_TITLE",
     "AffordableRequestHandler",
     "AffordableWebApp",
+    "CONTENT_SECURITY_POLICY",
     "CalculationPayload",
     "DEFAULT_GUIDE_PATH",
     "DEFAULT_HOST",
