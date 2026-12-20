@@ -1,0 +1,16 @@
+[tool.pylint.messages_control]
+disable = [
+    "missing-module-docstring",
+    "missing-class-docstring",
+    "missing-function-docstring",
+    "too-many-instance-attributes",
+]
+
+[tool.pylint.basic]
+good-names-rgxs = ["^do_(GET|HEAD|POST)$"]
+
+[tool.pylint.format]
+max-module-lines = 1100
+
+[tool.pylint.similarities]
+min-similarity-lines = 10
