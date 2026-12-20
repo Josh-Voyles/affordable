@@ -258,7 +258,7 @@ def _build_yearly_points(
 ) -> tuple[AmortizationPoint, ...]:
     yearly_points: list[AmortizationPoint] = []
     for year_idx, start in enumerate(range(0, len(monthly_points), 12), start=1):
-        chunk = monthly_points[start : start + 12]
+        chunk = monthly_points[start:start + 12]
         last = chunk[-1]
         yearly_points.append(
             AmortizationPoint(

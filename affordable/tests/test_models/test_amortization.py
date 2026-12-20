@@ -54,7 +54,7 @@ class TestAmortizationSchedule(unittest.TestCase):
 
         prev_balance = result_30.total_loan_principal
         for idx, year_point in enumerate(schedule_30.yearly):
-            chunk = schedule_30.monthly[idx * 12 : (idx + 1) * 12]
+            chunk = schedule_30.monthly[idx * 12:(idx + 1) * 12]
             self.assertEqual(year_point.period, idx + 1)
             self.assertEqual(year_point.principal, sum(m.principal for m in chunk))
             self.assertEqual(year_point.interest, sum(m.interest for m in chunk))
@@ -241,7 +241,6 @@ class TestAmortizationSchedule(unittest.TestCase):
         sched_va = calculate_amortization_schedule(res_va, va_zero_down)
         assert sched_va is not None
         self.assertIsNone(sched_va.pmi_dropoff)
-
 
 
 if __name__ == "__main__":

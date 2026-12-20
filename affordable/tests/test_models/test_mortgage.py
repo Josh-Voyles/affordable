@@ -843,7 +843,6 @@ class TestMortgageModel(unittest.TestCase):
                 reverse.home_price,
             )
 
-
     def test_loan_type_string_value_and_pmi_policy(self) -> None:
         self.assertEqual(str(LoanType.CONVENTIONAL), "conventional")
         self.assertEqual(str(LoanType.VA), "va")
