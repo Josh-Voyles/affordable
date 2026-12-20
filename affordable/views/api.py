@@ -1,0 +1,419 @@
+"""Untrusted JSON parsing and response payload serialization for /api/calculate."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from enum import Enum
+import math
+import re
+from typing import TypedDict, TypeVar
+
+from models.amortization import AmortizationSchedule, AmortizationScheduleDict
+from models.mortgage import (
+    CalculatorMode,
+    DownPaymentUnit,
+    LoanAssumptions,
+    LoanType,
+    MonthlyBreakdownShares,
+    MonthlyBreakdownSharesDict,
+    RoundedMonthlyBreakdown,
+    RoundedMonthlyBreakdownDict,
+)
+from models.scenario import evaluate_scenario
+from models.sell_and_buy import (
+    DEFAULT_BUYER_CLOSING_COST_PERCENT,
+    DEFAULT_SELLING_COST_PERCENT,
+    DownPaymentSource,
+    HomeSaleAssumptions,
+    HomeSaleSummary,
+    HomeSaleSummaryDict,
+)
+
+NUMERIC_INPUT_PATTERN = re.compile(r"^(?:\d+(?:\.\d*)?|\.\d+)$")
+ALLOWED_LOAN_TERMS: tuple[int, ...] = (30, 15)
+PMI_WARNING_MESSAGE = (
+    "Private Mortgage Insurance is typically required for conventional loans "
+    "with down payments less than 20%."
+)
+
+_E = TypeVar("_E", bound=Enum)
+
+
+class ValidationError(ValueError):
+    """Raised when a client supplies invalid calculator input."""
+
+
+class CalculationPayloadDict(TypedDict):
+    mode: str
+    home_price: int
+    monthly_payment: int
+    monthly_breakdown: RoundedMonthlyBreakdownDict
+    monthly_breakdown_shares: MonthlyBreakdownSharesDict
+    total_loan_cost: int
+    total_principal: int
+    total_interest: int
+    down_payment_percent: int | float | None
+    down_payment_label: str
+    pmi_warning: str | None
+    down_payment_unit: str
+    down_payment_amount: int
+    loan_type: str
+    amortization: AmortizationScheduleDict | None
+    home_sale: HomeSaleSummaryDict | None
+
+
+@dataclass(frozen=True)
+class FormDefaults:
+    """Placeholder default values applied when an input field is left blank."""
+
+    monthly_payment: float = 3000.0
+    down_payment: float = 0.0
+    interest_rate: float = 6.125
+    loan_term: int = 30
+    hoa_monthly: float = 350.0
+    property_tax: float = 0.74
+    pmi: float = 0.0
+    house_insurance: float = 0.74
+    home_price: float = 425000.0
+    down_payment_percent: float = 0.0
+    selling_cost_percent: float = DEFAULT_SELLING_COST_PERCENT
+    buyer_closing_cost_percent: float = DEFAULT_BUYER_CLOSING_COST_PERCENT
+
+
+@dataclass(frozen=True)
+class CalculationPayload:
+    """Serialized calculation response returned by POST /api/calculate."""
+
+    mode: CalculatorMode
+    home_price: int
+    monthly_payment: int
+    monthly_breakdown: RoundedMonthlyBreakdown
+    total_loan_cost: int
+    total_principal: int
+    total_interest: int
+    down_payment_percent: int | float | None
+    pmi_warning: str | None
+    down_payment_unit: DownPaymentUnit
+    down_payment_amount: int
+    loan_type: LoanType
+    monthly_breakdown_shares: MonthlyBreakdownShares = field(
+        default_factory=MonthlyBreakdownShares
+    )
+    amortization: AmortizationSchedule | None = None
+    home_sale: HomeSaleSummary | None = None
+
+    @property
+    def down_payment_label(self) -> str:
+        if self.down_payment_percent is None:
+            return "-"
+        if self.home_sale is not None:
+            return (
+                f"Down Payment: ${self.down_payment_amount:,} "
+                f"({self.down_payment_percent}%)"
+            )
+        if self.down_payment_unit is DownPaymentUnit.PERCENT:
+            return f"Down Payment: ${self.down_payment_amount:,}"
+        return f"Down Payment: {self.down_payment_percent}%"
+
+    def to_dict(self) -> CalculationPayloadDict:
+        return {
+            "mode": self.mode.value,
+            "home_price": self.home_price,
+            "monthly_payment": self.monthly_payment,
+            "monthly_breakdown": self.monthly_breakdown.to_dict(),
+            "monthly_breakdown_shares": self.monthly_breakdown_shares.to_dict(),
+            "total_loan_cost": self.total_loan_cost,
+            "total_principal": self.total_principal,
+            "total_interest": self.total_interest,
+            "down_payment_percent": self.down_payment_percent,
+            "down_payment_label": self.down_payment_label,
+            "pmi_warning": self.pmi_warning,
+            "down_payment_unit": self.down_payment_unit.value,
+            "down_payment_amount": self.down_payment_amount,
+            "loan_type": self.loan_type.value,
+            "amortization": self.amortization.to_dict() if self.amortization else None,
+            "home_sale": self.home_sale.to_dict() if self.home_sale else None,
+        }
+
+
+def reject_json_constant(token: str) -> object:
+    """Reject non-standard JSON constants such as NaN and Infinity."""
+    raise ValueError(f"Invalid JSON constant: {token}")
+
+
+def _parse_enum(
+    raw: object,
+    enum_cls: type[_E],
+    default: _E,
+    error_message: str,
+) -> _E:
+    if raw is None:
+        return default
+    if isinstance(raw, enum_cls):
+        return raw
+    if isinstance(raw, str):
+        try:
+            return enum_cls(raw.strip())
+        except ValueError:
+            pass
+    raise ValidationError(error_message)
+
+
+def _validate_numeric_value(raw: int | float, label: str) -> float:
+    try:
+        value = float(raw)
+    except OverflowError as exc:
+        raise ValidationError(
+            f"{label} must be a finite non-negative number."
+        ) from exc
+    if not math.isfinite(value) or value < 0.0:
+        raise ValidationError(f"{label} must be a finite non-negative number.")
+    return 0.0 if value == 0.0 else value
+
+
+def _parse_number_text(raw: str, default: float, label: str) -> float:
+    text = raw.strip()
+    if not text:
+        return default
+    if not NUMERIC_INPUT_PATTERN.match(text):
+        raise ValidationError(f"{label} must be a non-negative number.")
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValidationError(f"{label} must be a finite non-negative number.")
+    return 0.0 if value == 0.0 else value
+
+
+def _parse_number(raw: object, default: float, label: str) -> float:
+    if raw is None:
+        return default
+    if isinstance(raw, bool):
+        raise ValidationError(f"{label} must be a non-negative number.")
+    if isinstance(raw, (int, float)):
+        return _validate_numeric_value(raw, label)
+    if isinstance(raw, str):
+        return _parse_number_text(raw, default, label)
+    raise ValidationError(f"{label} must be a non-negative number.")
+
+
+def _coerce_loan_term(raw: object) -> int | None:
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            return ALLOWED_LOAN_TERMS[0]
+        return int(text) if text.isdigit() else None
+    return None
+
+
+def _parse_loan_term(raw: object) -> int:
+    if raw is None:
+        return ALLOWED_LOAN_TERMS[0]
+    term = _coerce_loan_term(raw)
+    if term in ALLOWED_LOAN_TERMS:
+        return term
+    allowed = ", ".join(str(option) for option in ALLOWED_LOAN_TERMS)
+    raise ValidationError(f"Loan Term must be one of: {allowed}.")
+
+
+def _parse_optional_number(raw: object, label: str) -> float | None:
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return None
+    return _parse_number(raw, 0.0, label)
+
+
+def _parse_required_number(
+    raw: object,
+    label: str,
+    missing_message: str,
+) -> float:
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        raise ValidationError(missing_message)
+    return _parse_number(raw, 0.0, label)
+
+
+def _parse_home_sale(
+    raw: object,
+    defaults: FormDefaults,
+) -> HomeSaleAssumptions | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping):
+        raise ValidationError("Home sale details must be a JSON object.")
+    down_payment_source = _parse_enum(
+        raw.get("down_payment_source"),
+        DownPaymentSource,
+        DownPaymentSource.SALE_PROCEEDS,
+        "Down payment source must be 'sale_proceeds' or 'custom'.",
+    )
+    sale_price = _parse_required_number(
+        raw.get("sale_price"),
+        "Expected Sale Price",
+        "Enter an Expected Sale Price (or turn off Selling a Current Home).",
+    )
+    return HomeSaleAssumptions(
+        sale_price=sale_price,
+        mortgage_payoff=_parse_number(
+            raw.get("mortgage_payoff"), 0.0, "Mortgage Payoff"
+        ),
+        selling_cost_percent=_parse_number(
+            raw.get("selling_cost_percent"),
+            defaults.selling_cost_percent,
+            "Selling Costs",
+        ),
+        buyer_closing_cost_percent=_parse_number(
+            raw.get("buyer_closing_cost_percent"),
+            defaults.buyer_closing_cost_percent,
+            "Buyer Closing Costs",
+        ),
+        additional_cash=_parse_number(
+            raw.get("additional_cash"), 0.0, "Additional Cash"
+        ),
+        cash_reserve=_parse_number(raw.get("cash_reserve"), 0.0, "Cash to Keep"),
+        current_monthly_payment=_parse_optional_number(
+            raw.get("current_monthly_payment"), "Current Monthly Payment"
+        ),
+        down_payment_source=down_payment_source,
+    )
+
+
+def _parse_down_payment(
+    data: Mapping[str, object],
+    defaults: FormDefaults,
+    *,
+    ignore_down_payment: bool,
+) -> tuple[DownPaymentUnit, float]:
+    if ignore_down_payment:
+        return DownPaymentUnit.DOLLARS, 0.0
+    unit = _parse_enum(
+        data.get("down_payment_unit"),
+        DownPaymentUnit,
+        DownPaymentUnit.DOLLARS,
+        "Down payment unit must be 'dollars' or 'percent'.",
+    )
+    default_value = (
+        defaults.down_payment_percent
+        if unit is DownPaymentUnit.PERCENT
+        else defaults.down_payment
+    )
+    amount = _parse_number(data.get("down_payment"), default_value, "Down Payment")
+    return unit, amount
+
+
+def _parse_assumptions(
+    data: Mapping[str, object],
+    defaults: FormDefaults,
+    *,
+    ignore_down_payment: bool = False,
+) -> LoanAssumptions:
+    loan_type = _parse_enum(
+        data.get("loan_type"),
+        LoanType,
+        LoanType.CONVENTIONAL,
+        "Loan type must be 'conventional' or 'va'.",
+    )
+    down_payment_unit, down_payment = _parse_down_payment(
+        data, defaults, ignore_down_payment=ignore_down_payment
+    )
+    pmi = (
+        _parse_number(data.get("pmi"), defaults.pmi, "Private Mortgage Insurance")
+        if loan_type.allows_pmi
+        else 0.0
+    )
+    return LoanAssumptions(
+        down_payment=down_payment,
+        interest_rate=_parse_number(
+            data.get("interest_rate"), defaults.interest_rate, "Interest Rate"
+        ),
+        loan_term=float(_parse_loan_term(data.get("loan_term"))),
+        hoa_monthly=_parse_number(
+            data.get("hoa_monthly"), defaults.hoa_monthly, "Expected HOA"
+        ),
+        property_tax=_parse_number(
+            data.get("property_tax"), defaults.property_tax, "Property Tax Rate"
+        ),
+        house_insurance=_parse_number(
+            data.get("house_insurance"),
+            defaults.house_insurance,
+            "Homeowner's Insurance",
+        ),
+        pmi=pmi,
+        down_payment_unit=down_payment_unit,
+        loan_type=loan_type,
+    )
+
+
+def _parse_primary_value(
+    mode: CalculatorMode,
+    data: Mapping[str, object],
+    defaults: FormDefaults,
+) -> float:
+    if mode is CalculatorMode.PAYMENT:
+        return _parse_number(
+            data.get("home_price"), defaults.home_price, "Home Price"
+        )
+    return _parse_number(
+        data.get("monthly_payment"),
+        defaults.monthly_payment,
+        "Desired Monthly Payment",
+    )
+
+
+def calculate_payload(
+    data: Mapping[str, object],
+    defaults: FormDefaults = FormDefaults(),
+) -> CalculationPayload:
+    """Validate untrusted calculation inputs and return a serialized result."""
+    mode = _parse_enum(
+        data.get("mode"),
+        CalculatorMode,
+        CalculatorMode.AFFORDABILITY,
+        "Mode must be 'affordability' or 'payment'.",
+    )
+    home_sale_input = _parse_home_sale(data.get("home_sale"), defaults)
+    ignore_down_payment = (
+        home_sale_input is not None
+        and home_sale_input.down_payment_source is DownPaymentSource.SALE_PROCEEDS
+    )
+    assumptions = _parse_assumptions(
+        data, defaults, ignore_down_payment=ignore_down_payment
+    )
+    primary_value = _parse_primary_value(mode, data, defaults)
+    extra_monthly_principal = _parse_number(
+        data.get("extra_monthly_principal"),
+        0.0,
+        "Extra Monthly Principal",
+    )
+    try:
+        scenario = evaluate_scenario(
+            mode,
+            primary_value,
+            assumptions,
+            home_sale=home_sale_input,
+            extra_monthly_principal=extra_monthly_principal,
+        )
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+
+    mortgage = scenario.mortgage
+    pmi_warning = PMI_WARNING_MESSAGE if scenario.pmi_warning_applicable else None
+    return CalculationPayload(
+        mode=scenario.mode,
+        home_price=mortgage.home_price,
+        monthly_payment=mortgage.monthly_payment,
+        monthly_breakdown=mortgage.monthly_breakdown,
+        monthly_breakdown_shares=scenario.monthly_breakdown_shares,
+        total_loan_cost=mortgage.total_loan_cost,
+        total_principal=mortgage.total_loan_principal,
+        total_interest=mortgage.total_loan_interest,
+        down_payment_percent=scenario.down_payment_percent,
+        pmi_warning=pmi_warning,
+        down_payment_unit=scenario.effective_assumptions.down_payment_unit,
+        down_payment_amount=mortgage.down_payment_amount,
+        loan_type=scenario.effective_assumptions.loan_type,
+        amortization=scenario.amortization,
+        home_sale=scenario.home_sale,
+    )
