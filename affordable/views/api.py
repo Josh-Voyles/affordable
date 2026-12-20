@@ -1,5 +1,3 @@
-"""Untrusted JSON parsing and response payload serialization for /api/calculate."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -83,8 +81,6 @@ class FormDefaults:
 
 @dataclass(frozen=True)
 class CalculationPayload:
-    """Serialized calculation response returned by POST /api/calculate."""
-
     mode: CalculatorMode
     home_price: int
     monthly_payment: int
@@ -138,7 +134,6 @@ class CalculationPayload:
 
 
 def reject_json_constant(token: str) -> object:
-    """Reject non-standard JSON constants such as NaN and Infinity."""
     raise ValueError(f"Invalid JSON constant: {token}")
 
 
@@ -366,7 +361,6 @@ def calculate_payload(
     data: Mapping[str, object],
     defaults: FormDefaults = FormDefaults(),
 ) -> CalculationPayload:
-    """Validate untrusted calculation inputs and return a serialized result."""
     mode = _parse_enum(
         data.get("mode"),
         CalculatorMode,

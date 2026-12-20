@@ -1,5 +1,3 @@
-"""Amortization schedules, PMI drop-off milestones, and extra-principal payoff."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -12,8 +10,8 @@ from models.mortgage import (
     MortgageResult,
     apportion_sequence,
     loan_amount,
+    normalize_assumptions,
     round_monthly_breakdown_unchecked,
-    validate_assumptions,
     validate_non_negative,
 )
 
@@ -69,8 +67,6 @@ class AmortizationScheduleDict(TypedDict):
 
 @dataclass(frozen=True)
 class AmortizationPoint:
-    """Single month or year entry in a loan amortization schedule."""
-
     period: int
     principal: int
     interest: int
@@ -115,8 +111,6 @@ class PmiDropoff:
 
 @dataclass(frozen=True)
 class AcceleratedPayoff:
-    """Payoff trajectory and savings when adding extra monthly principal."""
-
     extra_monthly_principal: float
     payoff_months: int
     months_saved: int
@@ -145,8 +139,6 @@ class AcceleratedPayoff:
 
 @dataclass(frozen=True)
 class AmortizationSchedule:
-    """Amortization schedule, key payoff milestones, and optional extra-payment comparison."""
-
     loan_term_years: int
     total_months: int
     month_one_principal: int
@@ -414,7 +406,6 @@ def calculate_amortization_schedule_unchecked(
     clean: LoanAssumptions,
     extra_monthly_principal: float = 0.0,
 ) -> AmortizationSchedule | None:
-    """Build amortization schedules for already-validated assumptions and extra principal."""
     if result.home_price <= 0 or result.total_loan_principal <= 0:
         return None
 
@@ -483,7 +474,6 @@ def calculate_amortization_schedule(
     assumptions: LoanAssumptions,
     extra_monthly_principal: float = 0.0,
 ) -> AmortizationSchedule | None:
-    """Build yearly and monthly amortization schedules, milestones, and extra-payment savings."""
-    clean = validate_assumptions(assumptions)
+    clean = normalize_assumptions(assumptions)
     extra = validate_non_negative(extra_monthly_principal, "extra_monthly_principal")
     return calculate_amortization_schedule_unchecked(result, clean, extra)

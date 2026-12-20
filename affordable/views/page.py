@@ -1,5 +1,3 @@
-"""HTML page rendering, static asset allowlist, guide loading, and JSON escaping."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -45,7 +43,6 @@ _TEMPLATE_TOKEN_RE = re.compile(r"\{\{([a-zA-Z0-9_]+)\}\}")
 
 
 def load_guide(guide_path: Path = DEFAULT_GUIDE_PATH) -> str:
-    """Load the Markdown user guide, returning a fallback notice if missing."""
     try:
         return guide_path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -65,7 +62,6 @@ def serialize_inline_json(value: object) -> str:
 
 
 def render_template(template: str, context: Mapping[str, str]) -> str:
-    """Render {{token}} placeholders in a single pass, rejecting unknown or unused keys."""
     used_keys: set[str] = set()
 
     def _replace(match: re.Match[str]) -> str:
@@ -154,7 +150,6 @@ def render_page(
     guide_path: Path = DEFAULT_GUIDE_PATH,
     defaults: FormDefaults = FormDefaults(),
 ) -> str:
-    """Render the full Affordable HTML page with default initial state and guide."""
     guide_html = render_markdown(load_guide(guide_path))
     default_term = (
         defaults.loan_term

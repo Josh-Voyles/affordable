@@ -1,5 +1,3 @@
-"""HTTP routing, static asset allowlist, CSP, wire framing, and CLI tests."""
-
 from __future__ import annotations
 
 from html.parser import HTMLParser

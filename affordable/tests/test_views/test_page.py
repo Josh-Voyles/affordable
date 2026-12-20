@@ -1,5 +1,3 @@
-"""Semantic DOM/ARIA, bootstrap JSON, guide, and template tests for views/page.py."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field

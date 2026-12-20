@@ -1,5 +1,3 @@
-"""Affordable Mortgage Calculator web server entry point."""
-
 from __future__ import annotations
 
 import argparse

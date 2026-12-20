@@ -1,5 +1,3 @@
-"""Standard-library HTTP server and request dispatch for Affordable."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -39,8 +37,6 @@ CONTENT_SECURITY_POLICY = (
 
 @dataclass(frozen=True)
 class HttpResponse:
-    """Serialized HTTP response produced by AffordableWebApp."""
-
     status: int
     content_type: str
     body: bytes
@@ -152,8 +148,6 @@ class AffordableWebApp:
 
 
 class AffordableRequestHandler(BaseHTTPRequestHandler):
-    """HTTP request handler bound to an AffordableWebApp instance."""
-
     web_app: ClassVar[AffordableWebApp]
 
     def do_GET(self) -> None:
@@ -218,7 +212,6 @@ class AffordableRequestHandler(BaseHTTPRequestHandler):
 
 
 def make_handler(app: AffordableWebApp) -> type[AffordableRequestHandler]:
-    """Bind an AffordableWebApp instance to a request handler subclass."""
     return type(
         "BoundAffordableRequestHandler",
         (AffordableRequestHandler,),
@@ -231,7 +224,6 @@ def create_server(
     port: int = DEFAULT_PORT,
     app: AffordableWebApp | None = None,
 ) -> ThreadingHTTPServer:
-    """Create an HTTP server bound to host and port."""
     web_app = app or AffordableWebApp()
     return ThreadingHTTPServer((host, port), make_handler(web_app))
 
@@ -240,7 +232,6 @@ def run_app(
     host: str = DEFAULT_HOST,
     port: int = DEFAULT_PORT,
 ) -> None:
-    """Start the Affordable web server."""
     server = create_server(host=host, port=port)
     bound_host, bound_port = server.server_address[:2]
     print(f"{APP_TITLE} running at http://{bound_host}:{bound_port}/", flush=True)

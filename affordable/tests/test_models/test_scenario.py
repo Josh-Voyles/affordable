@@ -1,5 +1,3 @@
-"""Direct domain unit tests for end-to-end mortgage scenario evaluation."""
-
 from __future__ import annotations
 
 from typing import Any, cast

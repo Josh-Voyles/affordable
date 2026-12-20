@@ -1,5 +1,3 @@
-"""Unit tests for sell-and-buy home transition calculations."""
-
 from __future__ import annotations
 
 import math

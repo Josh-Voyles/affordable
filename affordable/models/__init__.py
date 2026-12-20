@@ -1,5 +1,3 @@
-"""Public domain API for Affordable mortgage calculations."""
-
 from __future__ import annotations
 
 from models.amortization import (

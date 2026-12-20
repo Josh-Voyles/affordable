@@ -1,5 +1,3 @@
-"""Unit tests for amortization schedules, extra principal, and PMI drop-off."""
-
 from __future__ import annotations
 
 import math

@@ -1,5 +1,3 @@
-"""Minimal standard-library Markdown to HTML renderer for the user guide."""
-
 from __future__ import annotations
 
 import html
@@ -103,7 +101,6 @@ class _MarkdownBlockBuilder:
 
 
 def render_markdown(markdown_text: str) -> str:
-    """Convert headings, lists, paragraphs, and inline formatting into safe HTML."""
     builder = _MarkdownBlockBuilder()
     for raw_line in markdown_text.splitlines():
         builder.append_line(raw_line)

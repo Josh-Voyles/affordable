@@ -1,5 +1,3 @@
-"""Sell-and-buy home transition calculations built on the core mortgage model."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -8,6 +6,7 @@ import math
 from typing import TypedDict
 
 from models.mortgage import (
+    RECOMMENDED_DOWN_PAYMENT_PERCENT,
     CalculatorMode,
     DownPaymentUnit,
     LoanAssumptions,
@@ -15,10 +14,11 @@ from models.mortgage import (
     build_mortgage_result,
     calculate_max_home_price_unchecked,
     calculate_monthly_breakdown_unchecked,
+    compact_percent,
     loan_fraction,
     loan_payment_factor_unchecked,
+    normalize_assumptions,
     refine_max_whole_dollar,
-    validate_assumptions,
     validate_non_negative,
 )
 
@@ -57,8 +57,6 @@ class HomeSaleSummaryDict(TypedDict):
 
 
 class DownPaymentSource(str, Enum):
-    """Strategy used to fund the down payment when selling a current home."""
-
     SALE_PROCEEDS = "sale_proceeds"
     CUSTOM = "custom"
 
@@ -68,8 +66,6 @@ class DownPaymentSource(str, Enum):
 
 @dataclass(frozen=True)
 class HomeSaleAssumptions:
-    """Assumptions for selling a current home and funding a new purchase."""
-
     sale_price: float
     mortgage_payoff: float = 0.0
     selling_cost_percent: float = DEFAULT_SELLING_COST_PERCENT
@@ -146,8 +142,6 @@ class HomeSaleSummary:
 
 @dataclass(frozen=True)
 class SellAndBuyResult:
-    """Combined new-home mortgage result, effective assumptions, and sale summary."""
-
     mortgage: MortgageResult
     effective_assumptions: LoanAssumptions
     home_sale: HomeSaleSummary
@@ -337,6 +331,18 @@ def _max_home_price_with_sale_proceeds(
     )
 
 
+def _round_sale_dollar_down_payment_to_tenths(
+    down_payment_dollars: int,
+    home_price: int,
+) -> int | float:
+    if down_payment_dollars >= home_price:
+        return 100
+    if down_payment_dollars * 100 < RECOMMENDED_DOWN_PAYMENT_PERCENT * home_price:
+        floored_tenths = (down_payment_dollars * 1000) // home_price
+        return compact_percent(floored_tenths / 10.0)
+    return compact_percent(round(down_payment_dollars * 100.0 / home_price, 1))
+
+
 def _compute_sale_down_payment_percent(
     mortgage: MortgageResult,
     assumptions: LoanAssumptions,
@@ -348,20 +354,10 @@ def _compute_sale_down_payment_percent(
         down_payment_source is DownPaymentSource.CUSTOM
         and assumptions.down_payment_unit is DownPaymentUnit.PERCENT
     ):
-        pct = assumptions.down_payment
-        return int(pct) if pct.is_integer() else pct
-
-    dp = mortgage.down_payment_amount
-    price = mortgage.home_price
-    if dp >= price:
-        return 100
-    if dp * 5 < price:
-        floored_tenths = (dp * 1000) // price
-        pct_val = floored_tenths / 10.0
-        return int(pct_val) if pct_val.is_integer() else pct_val
-
-    rounded = round(dp * 100.0 / price, 1)
-    return int(rounded) if rounded.is_integer() else rounded
+        return compact_percent(assumptions.down_payment)
+    return _round_sale_dollar_down_payment_to_tenths(
+        mortgage.down_payment_amount, mortgage.home_price
+    )
 
 
 def _cash_needed_for_percent_price(
@@ -502,13 +498,13 @@ def _build_home_sale_summary(
     )
 
 
-def _validate_base_assumptions(
+def _normalize_base_assumptions(
     assumptions: LoanAssumptions,
     source: DownPaymentSource,
 ) -> LoanAssumptions:
     if source is DownPaymentSource.CUSTOM:
-        return validate_assumptions(assumptions)
-    return validate_assumptions(
+        return normalize_assumptions(assumptions)
+    return normalize_assumptions(
         replace(
             assumptions, down_payment=0.0, down_payment_unit=DownPaymentUnit.DOLLARS
         )
@@ -520,10 +516,9 @@ def calculate_sell_and_buy_payment(
     assumptions: LoanAssumptions,
     home_sale: HomeSaleAssumptions,
 ) -> SellAndBuyResult:
-    """Calculate monthly payment and cash transition when selling a current home."""
     price = validate_non_negative(home_price, "home_price")
     waterfall = _validate_home_sale(home_sale)
-    clean_base = _validate_base_assumptions(
+    clean_base = _normalize_base_assumptions(
         assumptions, waterfall.clean.down_payment_source
     )
 
@@ -551,10 +546,9 @@ def calculate_sell_and_buy_affordability(
     assumptions: LoanAssumptions,
     home_sale: HomeSaleAssumptions,
 ) -> SellAndBuyResult:
-    """Calculate maximum affordable home price and cash transition when selling a home."""
     budget = validate_non_negative(monthly_budget, "monthly_budget")
     waterfall = _validate_home_sale(home_sale)
-    clean_base = _validate_base_assumptions(
+    clean_base = _normalize_base_assumptions(
         assumptions, waterfall.clean.down_payment_source
     )
 

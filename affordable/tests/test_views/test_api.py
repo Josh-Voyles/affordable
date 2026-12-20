@@ -1,5 +1,3 @@
-"""Unit tests for /api/calculate JSON parsing, FormDefaults, and CalculationPayload."""
-
 from __future__ import annotations
 
 from http import HTTPStatus
