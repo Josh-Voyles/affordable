@@ -19,7 +19,7 @@ from views.api import (
 from views.web_app import AffordableWebApp, MAX_REQUEST_BODY_BYTES
 
 
-class TestCalculationApi(unittest.TestCase):
+class _ApiTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self.app = AffordableWebApp()
 
@@ -30,6 +30,8 @@ class TestCalculationApi(unittest.TestCase):
         response = self.app.handle_request("POST", path, body)
         return response.status, cast(dict[str, Any], json.loads(response.body.decode("utf-8")))
 
+
+class TestCalculationApi(_ApiTestCase):
     def test_form_defaults_source_sell_and_buy_constants(self) -> None:
         defaults = FormDefaults()
         self.assertEqual(defaults.selling_cost_percent, DEFAULT_SELLING_COST_PERCENT)
@@ -569,6 +571,8 @@ class TestCalculationApi(unittest.TestCase):
         with self.assertRaises(ValidationError):
             calculate_payload({"loan_type": True})
 
+
+class TestAmortizationAndSellAndBuyApi(_ApiTestCase):
     def test_calculate_returns_shares_and_amortization_across_modes(self) -> None:
         for mode_payload in ({"mode": "payment"}, {"mode": "affordability"}):
             with self.subTest(payload=mode_payload):

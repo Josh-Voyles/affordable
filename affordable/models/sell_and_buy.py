@@ -414,22 +414,35 @@ def _compute_cash_limited_max_price(
     return candidate if candidate < mortgage.home_price else None
 
 
+@dataclass(frozen=True)
+class _PaymentComparison:
+    current_monthly_payment: int | None = None
+    monthly_payment_delta: int | None = None
+    annual_payment_delta: int | None = None
+    cash_flow_breakeven_months: int | None = None
+
+
 def _compute_payment_comparison(
     monthly_payment: int,
     current_monthly_payment: float | None,
     total_transaction_costs: int,
-) -> tuple[int | None, int | None, int | None, int | None]:
+) -> _PaymentComparison:
     if current_monthly_payment is None:
-        return None, None, None, None
+        return _PaymentComparison()
     current_monthly_int = round(current_monthly_payment)
     monthly_delta = monthly_payment - current_monthly_int
-    annual_delta = monthly_delta * 12
+    monthly_savings = -monthly_delta
     breakeven_months = (
-        math.ceil(total_transaction_costs / -monthly_delta)
-        if monthly_delta < 0 and total_transaction_costs > 0
+        math.ceil(total_transaction_costs / monthly_savings)
+        if monthly_savings > 0 and total_transaction_costs > 0
         else None
     )
-    return current_monthly_int, monthly_delta, annual_delta, breakeven_months
+    return _PaymentComparison(
+        current_monthly_payment=current_monthly_int,
+        monthly_payment_delta=monthly_delta,
+        annual_payment_delta=monthly_delta * 12,
+        cash_flow_breakeven_months=breakeven_months,
+    )
 
 
 def _build_home_sale_summary(
@@ -440,23 +453,13 @@ def _build_home_sale_summary(
     buyer_closing_costs = _buyer_closing_costs(
         mortgage.home_price, waterfall.clean.buyer_closing_cost_percent
     )
-    down_payment_applied = mortgage.down_payment_amount
-    total_cash_to_close = down_payment_applied + buyer_closing_costs
+    total_cash_to_close = mortgage.down_payment_amount + buyer_closing_costs
     ending_cash = (
         waterfall.net_sale_proceeds + waterfall.additional_cash - total_cash_to_close
     )
     cash_left_after_closing = max(0, ending_cash)
-    cash_shortfall = max(0, -ending_cash)
-    reserve_shortfall = max(0, waterfall.cash_reserve_target - cash_left_after_closing)
-    excess_cash_above_reserve = max(0, ending_cash - waterfall.cash_reserve_target)
     total_transaction_costs = waterfall.selling_costs + buyer_closing_costs
-    mortgage_balance_delta = mortgage.total_loan_principal - waterfall.mortgage_payoff
-    (
-        current_monthly_int,
-        monthly_delta,
-        annual_delta,
-        breakeven_months,
-    ) = _compute_payment_comparison(
+    comparison = _compute_payment_comparison(
         mortgage.monthly_payment,
         waterfall.clean.current_monthly_payment,
         total_transaction_costs,
@@ -480,20 +483,23 @@ def _build_home_sale_summary(
         cash_reserve_target=waterfall.cash_reserve_target,
         buyer_closing_cost_percent=waterfall.clean.buyer_closing_cost_percent,
         buyer_closing_costs=buyer_closing_costs,
-        down_payment_applied=down_payment_applied,
+        down_payment_applied=mortgage.down_payment_amount,
         down_payment_percent=down_payment_percent,
         total_cash_to_close=total_cash_to_close,
         ending_cash=ending_cash,
         cash_left_after_closing=cash_left_after_closing,
-        cash_shortfall=cash_shortfall,
-        reserve_shortfall=reserve_shortfall,
-        excess_cash_above_reserve=excess_cash_above_reserve,
+        cash_shortfall=max(0, -ending_cash),
+        reserve_shortfall=max(
+            0, waterfall.cash_reserve_target - cash_left_after_closing
+        ),
+        excess_cash_above_reserve=max(0, ending_cash - waterfall.cash_reserve_target),
         total_transaction_costs=total_transaction_costs,
-        mortgage_balance_delta=mortgage_balance_delta,
-        current_monthly_payment=current_monthly_int,
-        monthly_payment_delta=monthly_delta,
-        annual_payment_delta=annual_delta,
-        cash_flow_breakeven_months=breakeven_months,
+        mortgage_balance_delta=mortgage.total_loan_principal
+        - waterfall.mortgage_payoff,
+        current_monthly_payment=comparison.current_monthly_payment,
+        monthly_payment_delta=comparison.monthly_payment_delta,
+        annual_payment_delta=comparison.annual_payment_delta,
+        cash_flow_breakeven_months=comparison.cash_flow_breakeven_months,
         cash_limited_max_price=cash_limited_max_price,
     )
 

@@ -43,6 +43,21 @@ class HttpResponse:
     headers: tuple[tuple[str, str], ...] = ()
 
 
+def _json_response(status: int, payload: object) -> HttpResponse:
+    return HttpResponse(
+        status=status,
+        content_type="application/json; charset=utf-8",
+        body=json.dumps(payload).encode("utf-8"),
+    )
+
+
+def _method_not_allowed() -> HttpResponse:
+    return _json_response(
+        HTTPStatus.METHOD_NOT_ALLOWED,
+        {"error": "Method not allowed."},
+    )
+
+
 class AffordableWebApp:
     """Stateless HTTP routes for the Affordable web application."""
 
@@ -64,11 +79,11 @@ class AffordableWebApp:
             return self._handle_calculate(method, body)
         if route in STATIC_ASSETS:
             return self._handle_static(method, route)
-        return self._json_response(HTTPStatus.NOT_FOUND, {"error": "Not found."})
+        return _json_response(HTTPStatus.NOT_FOUND, {"error": "Not found."})
 
     def _handle_index(self, method: str) -> HttpResponse:
         if method not in ("GET", "HEAD"):
-            return self._method_not_allowed()
+            return _method_not_allowed()
         return HttpResponse(
             status=HTTPStatus.OK,
             content_type="text/html; charset=utf-8",
@@ -78,7 +93,7 @@ class AffordableWebApp:
 
     def _handle_static(self, method: str, route: str) -> HttpResponse:
         if method not in ("GET", "HEAD"):
-            return self._method_not_allowed()
+            return _method_not_allowed()
         asset_path, content_type = STATIC_ASSETS[route]
         return HttpResponse(
             status=HTTPStatus.OK,
@@ -88,23 +103,23 @@ class AffordableWebApp:
 
     def _handle_calculate(self, method: str, body: bytes) -> HttpResponse:
         if method != "POST":
-            return self._method_not_allowed()
+            return _method_not_allowed()
         raw, error_response = self._parse_json_object(body)
         if error_response is not None or raw is None:
-            return error_response or self._json_response(
+            return error_response or _json_response(
                 HTTPStatus.BAD_REQUEST, {"error": "Request body must be a JSON object."}
             )
         try:
             payload = calculate_payload(raw, self.defaults).to_dict()
         except ValidationError as exc:
-            return self._json_response(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-        return self._json_response(HTTPStatus.OK, payload)
+            return _json_response(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        return _json_response(HTTPStatus.OK, payload)
 
     def _parse_json_object(
         self, body: bytes
     ) -> tuple[dict[str, object] | None, HttpResponse | None]:
         if len(body) > MAX_REQUEST_BODY_BYTES:
-            return None, self._json_response(
+            return None, _json_response(
                 HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                 {"error": "Request body is too large."},
             )
@@ -114,12 +129,12 @@ class AffordableWebApp:
                 json.loads(text, parse_constant=reject_json_constant) if text else {}
             )
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
-            return None, self._json_response(
+            return None, _json_response(
                 HTTPStatus.BAD_REQUEST,
                 {"error": "Request body must be valid JSON."},
             )
         if not isinstance(raw, dict):
-            return None, self._json_response(
+            return None, _json_response(
                 HTTPStatus.BAD_REQUEST,
                 {"error": "Request body must be a JSON object."},
             )
@@ -127,24 +142,6 @@ class AffordableWebApp:
 
     def render_page(self) -> str:
         return render_page(guide_path=self.guide_path, defaults=self.defaults)
-
-    @staticmethod
-    def _json_response(
-        status: int,
-        payload: object,
-    ) -> HttpResponse:
-        return HttpResponse(
-            status=status,
-            content_type="application/json; charset=utf-8",
-            body=json.dumps(payload).encode("utf-8"),
-        )
-
-    @classmethod
-    def _method_not_allowed(cls) -> HttpResponse:
-        return cls._json_response(
-            HTTPStatus.METHOD_NOT_ALLOWED,
-            {"error": "Method not allowed."},
-        )
 
 
 class AffordableRequestHandler(BaseHTTPRequestHandler):
@@ -164,17 +161,17 @@ class AffordableRequestHandler(BaseHTTPRequestHandler):
         try:
             content_length = int(raw_length)
         except ValueError:
-            return None, AffordableWebApp._json_response(
+            return None, _json_response(
                 HTTPStatus.BAD_REQUEST,
                 {"error": "Invalid Content-Length header."},
             )
         if content_length < 0:
-            return None, AffordableWebApp._json_response(
+            return None, _json_response(
                 HTTPStatus.BAD_REQUEST,
                 {"error": "Invalid Content-Length header."},
             )
         if content_length > MAX_REQUEST_BODY_BYTES:
-            return None, AffordableWebApp._json_response(
+            return None, _json_response(
                 HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                 {"error": "Request body is too large."},
             )
@@ -199,7 +196,7 @@ class AffordableRequestHandler(BaseHTTPRequestHandler):
     def _dispatch(self, method: str, *, include_body: bool = True) -> None:
         body, error_response = self._read_request_body()
         if error_response is not None or body is None:
-            response = error_response or AffordableWebApp._json_response(
+            response = error_response or _json_response(
                 HTTPStatus.BAD_REQUEST,
                 {"error": "Invalid Content-Length header."},
             )

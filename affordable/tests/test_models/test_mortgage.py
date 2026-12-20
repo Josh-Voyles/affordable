@@ -442,6 +442,8 @@ class TestMortgageModel(unittest.TestCase):
                     2000.0, LoanAssumptions(20000.0, 0.0, bad_term)
                 )
 
+
+class TestMortgagePercentAndPolicy(unittest.TestCase):
     def test_down_payment_unit_string_value(self) -> None:
         self.assertEqual(str(DownPaymentUnit.DOLLARS), "dollars")
         self.assertEqual(str(DownPaymentUnit.PERCENT), "percent")

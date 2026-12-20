@@ -105,14 +105,19 @@ def _render_term_button(term: int, *, is_default: bool) -> str:
 
 def _build_template_context(
     *,
-    title: str,
     defaults: FormDefaults,
     default_term: int,
-    term_options: str,
-    term_buttons: str,
     guide_html: str,
     initial_state: Mapping[str, object],
 ) -> dict[str, str]:
+    term_options = "\n".join(
+        _render_term_option(term, is_default=term == default_term)
+        for term in ALLOWED_LOAN_TERMS
+    )
+    term_buttons = "\n".join(
+        _render_term_button(term, is_default=term == default_term)
+        for term in ALLOWED_LOAN_TERMS
+    )
     bootstrap = {
         "default_loan_term": str(default_term),
         "default_pmi_placeholder": _format_default(defaults.pmi, decimals=2),
@@ -124,7 +129,7 @@ def _build_template_context(
         "initial_state": initial_state,
     }
     return {
-        "escaped_title": html.escape(title),
+        "escaped_title": html.escape(APP_TITLE),
         "escaped_pmi_warning": html.escape(PMI_WARNING_MESSAGE),
         "monthly_placeholder": _format_default(defaults.monthly_payment),
         "home_price_placeholder": _format_default(defaults.home_price),
@@ -156,21 +161,10 @@ def render_page(
         if defaults.loan_term in ALLOWED_LOAN_TERMS
         else ALLOWED_LOAN_TERMS[0]
     )
-    term_options = "\n".join(
-        _render_term_option(term, is_default=(term == default_term))
-        for term in ALLOWED_LOAN_TERMS
-    )
-    term_buttons = "\n".join(
-        _render_term_button(term, is_default=(term == default_term))
-        for term in ALLOWED_LOAN_TERMS
-    )
     initial_state = calculate_payload({}, defaults).to_dict()
     context = _build_template_context(
-        title=APP_TITLE,
         defaults=defaults,
         default_term=default_term,
-        term_options=term_options,
-        term_buttons=term_buttons,
         guide_html=guide_html,
         initial_state=initial_state,
     )
