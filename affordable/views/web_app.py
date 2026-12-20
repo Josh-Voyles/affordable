@@ -11,9 +11,7 @@ from typing import ClassVar
 from urllib.parse import urlsplit
 
 from views.api import (
-    CalculationPayload,
     FormDefaults,
-    PMI_WARNING_MESSAGE,
     ValidationError,
     calculate_payload,
     reject_json_constant,
@@ -21,11 +19,8 @@ from views.api import (
 from views.page import (
     APP_TITLE,
     DEFAULT_GUIDE_PATH,
-    MISSING_GUIDE_MESSAGE,
     STATIC_ASSETS,
-    load_guide,
     render_page,
-    serialize_inline_json,
 )
 
 DEFAULT_HOST = "127.0.0.1"
@@ -259,29 +254,15 @@ def run_app(
         server.server_close()
 
 
-_make_handler = make_handler
-_serialize_inline_json = serialize_inline_json
-
 __all__ = [
-    "APP_TITLE",
     "AffordableRequestHandler",
     "AffordableWebApp",
     "CONTENT_SECURITY_POLICY",
-    "CalculationPayload",
-    "DEFAULT_GUIDE_PATH",
     "DEFAULT_HOST",
     "DEFAULT_PORT",
-    "FormDefaults",
     "HttpResponse",
     "MAX_REQUEST_BODY_BYTES",
-    "MISSING_GUIDE_MESSAGE",
-    "PMI_WARNING_MESSAGE",
-    "ValidationError",
-    "_make_handler",
-    "_serialize_inline_json",
-    "calculate_payload",
     "create_server",
-    "load_guide",
     "make_handler",
     "run_app",
 ]
