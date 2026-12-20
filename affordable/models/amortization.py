@@ -1,5 +1,3 @@
-"""Amortization schedules, PMI drop-off milestones, and extra-principal payoff."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -12,8 +10,8 @@ from models.mortgage import (
     MortgageResult,
     apportion_sequence,
     loan_amount,
+    normalize_assumptions,
     round_monthly_breakdown_unchecked,
-    validate_assumptions,
     validate_non_negative,
 )
 
@@ -69,8 +67,6 @@ class AmortizationScheduleDict(TypedDict):
 
 @dataclass(frozen=True)
 class AmortizationPoint:
-    """Single month or year entry in a loan amortization schedule."""
-
     period: int
     principal: int
     interest: int
@@ -115,8 +111,6 @@ class PmiDropoff:
 
 @dataclass(frozen=True)
 class AcceleratedPayoff:
-    """Payoff trajectory and savings when adding extra monthly principal."""
-
     extra_monthly_principal: float
     payoff_months: int
     months_saved: int
@@ -145,8 +139,6 @@ class AcceleratedPayoff:
 
 @dataclass(frozen=True)
 class AmortizationSchedule:
-    """Amortization schedule, key payoff milestones, and optional extra-payment comparison."""
-
     loan_term_years: int
     total_months: int
     month_one_principal: int
@@ -305,27 +297,62 @@ def _find_ltv_month(
     return None
 
 
-def _compute_pmi_dropoff(
-    home_price: float,
-    principal_amount: float,
-    exact_balances: Sequence[float],
+@dataclass(frozen=True)
+class _AmortizationContext:
+    result: MortgageResult
+    clean: LoanAssumptions
+    home_price_float: float
+    principal_amount: float
+    monthly_rate: float
+    scheduled_pi: float
+    total_months: int
+
+
+def _build_amortization_context(
     result: MortgageResult,
     clean: LoanAssumptions,
-) -> PmiDropoff | None:
-    if not clean.loan_type.allows_pmi or clean.pmi <= 0.0:
+) -> _AmortizationContext | None:
+    if result.home_price <= 0 or result.total_loan_principal <= 0:
         return None
 
-    initial_ltv = round(principal_amount * 100.0 / home_price, 1)
+    total_months = round(clean.loan_term * 12.0)
+    if total_months < 1 or total_months > _MAX_AMORTIZATION_MONTHS:
+        raise ValueError("loan_term is outside the supported amortization range")
+
+    home_price_float = float(result.home_price)
+    principal_amount = loan_amount(home_price_float, clean)
+    if principal_amount <= 0.0:
+        return None
+
+    return _AmortizationContext(
+        result=result,
+        clean=clean,
+        home_price_float=home_price_float,
+        principal_amount=principal_amount,
+        monthly_rate=clean.interest_rate / 1200.0,
+        scheduled_pi=result.exact_monthly.principal_and_interest,
+        total_months=total_months,
+    )
+
+
+def _compute_pmi_dropoff(
+    ctx: _AmortizationContext,
+    exact_balances: Sequence[float],
+) -> PmiDropoff | None:
+    if not ctx.clean.loan_type.allows_pmi or ctx.clean.pmi <= 0.0:
+        return None
+
+    initial_ltv = round(ctx.principal_amount * 100.0 / ctx.home_price_float, 1)
     request_80_month = _find_ltv_month(
-        principal_amount, exact_balances, _PMI_REQUEST_LTV * home_price
+        ctx.principal_amount, exact_balances, _PMI_REQUEST_LTV * ctx.home_price_float
     )
     auto_78_month = _find_ltv_month(
-        principal_amount, exact_balances, _PMI_AUTO_LTV * home_price
+        ctx.principal_amount, exact_balances, _PMI_AUTO_LTV * ctx.home_price_float
     )
     pmi_months = request_80_month or 0
-    estimated_total_pmi = round(result.exact_monthly.pmi * pmi_months)
+    estimated_total_pmi = round(ctx.result.exact_monthly.pmi * pmi_months)
     post_pmi_monthly_payment = round_monthly_breakdown_unchecked(
-        replace(result.exact_monthly, pmi=0.0)
+        replace(ctx.result.exact_monthly, pmi=0.0)
     ).total
     return PmiDropoff(
         initial_ltv_percent=initial_ltv,
@@ -347,50 +374,38 @@ def _find_crossover_month(
 
 
 def _build_accelerated_payoff(
+    ctx: _AmortizationContext,
     *,
-    result: MortgageResult,
-    clean: LoanAssumptions,
-    home_price_float: float,
-    principal_amount: float,
-    monthly_rate: float,
-    scheduled_pi: float,
-    total_months: int,
     loan_term_years: int,
     extra: float,
 ) -> AcceleratedPayoff:
     accel_principals, accel_interests, accel_balances = _simulate_amortization_exact(
-        principal_amount=principal_amount,
-        monthly_rate=monthly_rate,
-        scheduled_pi=scheduled_pi,
-        total_months=total_months,
+        principal_amount=ctx.principal_amount,
+        monthly_rate=ctx.monthly_rate,
+        scheduled_pi=ctx.scheduled_pi,
+        total_months=ctx.total_months,
         extra_monthly_principal=extra,
     )
     accel_interest_total = (
         0
-        if clean.interest_rate == 0.0
+        if ctx.clean.interest_rate == 0.0
         else min(
-            result.total_loan_interest, max(0, round(math.fsum(accel_interests)))
+            ctx.result.total_loan_interest, max(0, round(math.fsum(accel_interests)))
         )
     )
     accel_yearly, accel_monthly = _build_amortization_points(
         exact_principals=accel_principals,
         exact_interests=accel_interests,
-        target_principal=result.total_loan_principal,
+        target_principal=ctx.result.total_loan_principal,
         target_interest=accel_interest_total,
-        home_price=result.home_price,
+        home_price=ctx.result.home_price,
     )
     yearly_balances = tuple(
         accel_yearly[idx].ending_balance if idx < len(accel_yearly) else 0
         for idx in range(loan_term_years)
     )
-    accel_pmi = _compute_pmi_dropoff(
-        home_price=home_price_float,
-        principal_amount=principal_amount,
-        exact_balances=accel_balances,
-        result=result,
-        clean=clean,
-    )
-    outflow = result.exact_monthly.total + extra
+    accel_pmi = _compute_pmi_dropoff(ctx, accel_balances)
+    outflow = ctx.result.exact_monthly.total + extra
     if not math.isfinite(outflow):
         raise ValueError(
             "extra_monthly_principal produces a non-finite monthly outflow"
@@ -398,9 +413,9 @@ def _build_accelerated_payoff(
     return AcceleratedPayoff(
         extra_monthly_principal=extra,
         payoff_months=len(accel_monthly),
-        months_saved=total_months - len(accel_monthly),
+        months_saved=ctx.total_months - len(accel_monthly),
         total_interest=accel_interest_total,
-        interest_saved=result.total_loan_interest - accel_interest_total,
+        interest_saved=ctx.result.total_loan_interest - accel_interest_total,
         total_monthly_outflow=round(outflow),
         yearly_balances=yearly_balances,
         yearly=accel_yearly,
@@ -414,26 +429,15 @@ def calculate_amortization_schedule_unchecked(
     clean: LoanAssumptions,
     extra_monthly_principal: float = 0.0,
 ) -> AmortizationSchedule | None:
-    """Build amortization schedules for already-validated assumptions and extra principal."""
-    if result.home_price <= 0 or result.total_loan_principal <= 0:
+    ctx = _build_amortization_context(result, clean)
+    if ctx is None:
         return None
 
-    total_months = round(clean.loan_term * 12.0)
-    if total_months < 1 or total_months > _MAX_AMORTIZATION_MONTHS:
-        raise ValueError("loan_term is outside the supported amortization range")
-
-    home_price_float = float(result.home_price)
-    principal_amount = loan_amount(home_price_float, clean)
-    if principal_amount <= 0.0:
-        return None
-
-    monthly_rate = clean.interest_rate / 1200.0
-    scheduled_pi = result.exact_monthly.principal_and_interest
     base_principals, base_interests, base_balances = _simulate_amortization_exact(
-        principal_amount=principal_amount,
-        monthly_rate=monthly_rate,
-        scheduled_pi=scheduled_pi,
-        total_months=total_months,
+        principal_amount=ctx.principal_amount,
+        monthly_rate=ctx.monthly_rate,
+        scheduled_pi=ctx.scheduled_pi,
+        total_months=ctx.total_months,
     )
     yearly, monthly = _build_amortization_points(
         exact_principals=base_principals,
@@ -443,22 +447,10 @@ def calculate_amortization_schedule_unchecked(
         home_price=result.home_price,
     )
     crossover_month = _find_crossover_month(base_principals, base_interests)
-    pmi_dropoff = _compute_pmi_dropoff(
-        home_price=home_price_float,
-        principal_amount=principal_amount,
-        exact_balances=base_balances,
-        result=result,
-        clean=clean,
-    )
+    pmi_dropoff = _compute_pmi_dropoff(ctx, base_balances)
     accelerated = (
         _build_accelerated_payoff(
-            result=result,
-            clean=clean,
-            home_price_float=home_price_float,
-            principal_amount=principal_amount,
-            monthly_rate=monthly_rate,
-            scheduled_pi=scheduled_pi,
-            total_months=total_months,
+            ctx,
             loan_term_years=len(yearly),
             extra=extra_monthly_principal,
         )
@@ -467,7 +459,7 @@ def calculate_amortization_schedule_unchecked(
     )
     return AmortizationSchedule(
         loan_term_years=len(yearly),
-        total_months=total_months,
+        total_months=ctx.total_months,
         month_one_principal=monthly[0].principal,
         month_one_interest=monthly[0].interest,
         principal_exceeds_interest_month=crossover_month,
@@ -483,7 +475,6 @@ def calculate_amortization_schedule(
     assumptions: LoanAssumptions,
     extra_monthly_principal: float = 0.0,
 ) -> AmortizationSchedule | None:
-    """Build yearly and monthly amortization schedules, milestones, and extra-payment savings."""
-    clean = validate_assumptions(assumptions)
+    clean = normalize_assumptions(assumptions)
     extra = validate_non_negative(extra_monthly_principal, "extra_monthly_principal")
     return calculate_amortization_schedule_unchecked(result, clean, extra)

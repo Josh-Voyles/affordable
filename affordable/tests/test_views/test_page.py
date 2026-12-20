@@ -1,5 +1,3 @@
-"""Semantic DOM/ARIA, bootstrap JSON, guide, and template tests for views/page.py."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -19,7 +17,21 @@ from views.page import (
     serialize_inline_json,
 )
 
-_VOID_TAGS = frozenset({"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source"})
+_VOID_TAGS = frozenset(
+    {
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "source",
+    }
+)
 
 
 @dataclass
@@ -173,7 +185,9 @@ class TestPageRendering(unittest.TestCase):
 
         term_switch = self.dom.by_id["loanTermSwitch"]
         self.assertEqual(term_switch.attrs.get("aria-labelledby"), "loanTermLabel")
-        term_radios = [child for child in term_switch.children if child.attrs.get("role") == "radio"]
+        term_radios = [
+            child for child in term_switch.children if child.attrs.get("role") == "radio"
+        ]
         self.assertEqual([r.attrs.get("data-loan-term") for r in term_radios], ["30", "15"])
         self.assertIn("loanTerm", self.dom.by_id)
 

@@ -1,5 +1,3 @@
-"""Unit tests for sell-and-buy home transition calculations."""
-
 from __future__ import annotations
 
 import math
@@ -457,8 +455,14 @@ class TestSellAndBuyCalculator(unittest.TestCase):
             down_payment_source=DownPaymentSource.CUSTOM,
         )
         for label, result in (
-            ("payment_proceeds", calculate_sell_and_buy_payment(500_000.0, va_assumptions, proceeds_sale)),
-            ("payment_custom", calculate_sell_and_buy_payment(500_000.0, va_assumptions, custom_sale)),
+            (
+                "payment_proceeds",
+                calculate_sell_and_buy_payment(500_000.0, va_assumptions, proceeds_sale),
+            ),
+            (
+                "payment_custom",
+                calculate_sell_and_buy_payment(500_000.0, va_assumptions, custom_sale),
+            ),
             (
                 "affordability_proceeds",
                 calculate_sell_and_buy_affordability(3_000.0, va_assumptions, proceeds_sale),

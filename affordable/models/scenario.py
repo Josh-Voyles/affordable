@@ -1,5 +1,3 @@
-"""End-to-end mortgage scenario orchestration combining pricing, sale, and amortization."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -18,7 +16,7 @@ from models.mortgage import (
     calculate_max_home_price_unchecked,
     calculate_monthly_breakdown_shares,
     is_pmi_warning_applicable,
-    validate_assumptions,
+    normalize_assumptions,
     validate_non_negative,
 )
 from models.sell_and_buy import (
@@ -31,8 +29,6 @@ from models.sell_and_buy import (
 
 @dataclass(frozen=True)
 class MortgageScenario:
-    """Complete domain evaluation of a buy-only or sell-and-buy mortgage scenario."""
-
     mode: CalculatorMode
     mortgage: MortgageResult
     effective_assumptions: LoanAssumptions
@@ -48,7 +44,7 @@ def _evaluate_buy_only(
     primary_value: float,
     assumptions: LoanAssumptions,
 ) -> tuple[MortgageResult, LoanAssumptions, HomeSaleSummary | None, int | float | None]:
-    clean = validate_assumptions(assumptions)
+    clean = normalize_assumptions(assumptions)
     label = "home_price" if mode is CalculatorMode.PAYMENT else "monthly_budget"
     value = validate_non_negative(primary_value, label)
     if mode is CalculatorMode.PAYMENT:
@@ -90,7 +86,6 @@ def evaluate_scenario(
     home_sale: HomeSaleAssumptions | None = None,
     extra_monthly_principal: float = 0.0,
 ) -> MortgageScenario:
-    """Evaluate a buy-only or sell-and-buy mortgage scenario end to end."""
     if not isinstance(mode, CalculatorMode):
         raise ValueError("mode must be a CalculatorMode")
     extra = validate_non_negative(extra_monthly_principal, "extra_monthly_principal")

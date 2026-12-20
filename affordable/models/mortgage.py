@@ -1,5 +1,3 @@
-"""Core mortgage types, validation, rounding, pricing, and affordability solvers."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
@@ -38,8 +36,6 @@ class MonthlyBreakdownSharesDict(TypedDict):
 
 
 class CalculatorMode(str, Enum):
-    """Supported mortgage calculation directions."""
-
     AFFORDABILITY = "affordability"
     PAYMENT = "payment"
 
@@ -48,8 +44,6 @@ class CalculatorMode(str, Enum):
 
 
 class DownPaymentUnit(str, Enum):
-    """Supported units for expressing a down payment."""
-
     DOLLARS = "dollars"
     PERCENT = "percent"
 
@@ -58,8 +52,6 @@ class DownPaymentUnit(str, Enum):
 
 
 class LoanType(str, Enum):
-    """Supported mortgage loan programs."""
-
     CONVENTIONAL = "conventional"
     VA = "va"
 
@@ -73,8 +65,6 @@ class LoanType(str, Enum):
 
 @dataclass(frozen=True)
 class LoanAssumptions:
-    """Shared loan and carrying-cost assumptions for mortgage calculations."""
-
     down_payment: float
     interest_rate: float
     loan_term: float
@@ -162,8 +152,6 @@ class MonthlyBreakdownShares:
 
 @dataclass(frozen=True)
 class MortgageResult:
-    """Full mortgage calculation result for either affordability or payment mode."""
-
     mode: CalculatorMode
     home_price: int
     monthly_payment: int
@@ -176,7 +164,6 @@ class MortgageResult:
 
 
 def validate_non_negative(value: float, name: str) -> float:
-    """Validate that value is a finite, non-negative non-boolean number."""
     if isinstance(value, bool):
         raise ValueError(f"{name} must be a finite non-negative number")
     try:
@@ -198,8 +185,7 @@ def _validate_loan_term(loan_term: float) -> float:
     return clean_term
 
 
-def validate_assumptions(assumptions: LoanAssumptions) -> LoanAssumptions:
-    """Validate LoanAssumptions and normalize PMI to 0 for non-PMI loan types."""
+def normalize_assumptions(assumptions: LoanAssumptions) -> LoanAssumptions:
     if not isinstance(assumptions.down_payment_unit, DownPaymentUnit):
         raise ValueError("down_payment_unit must be a DownPaymentUnit")
     if not isinstance(assumptions.loan_type, LoanType):
@@ -233,12 +219,10 @@ def validate_assumptions(assumptions: LoanAssumptions) -> LoanAssumptions:
 
 
 def loan_fraction(down_payment_percent: float) -> float:
-    """Return the financed fraction of a home price for a down payment percentage."""
     return (100.0 - down_payment_percent) / 100.0
 
 
 def loan_amount(home_price: float, clean: LoanAssumptions) -> float:
-    """Return financed principal for validated assumptions and home price."""
     if clean.down_payment_unit is DownPaymentUnit.PERCENT:
         return home_price * loan_fraction(clean.down_payment)
     return max(0.0, home_price - clean.down_payment)
@@ -254,7 +238,6 @@ def _capital_recovery_factor(monthly_rate: float, term_months: float) -> float:
 
 
 def loan_payment_factor_unchecked(clean: LoanAssumptions) -> float:
-    """Return monthly P&I plus PMI rate per dollar of principal for validated inputs."""
     monthly_rate = clean.interest_rate / 1200.0
     term_months = clean.loan_term * 12.0
     return _capital_recovery_factor(monthly_rate, term_months) + clean.pmi / 1200.0
@@ -262,14 +245,13 @@ def loan_payment_factor_unchecked(clean: LoanAssumptions) -> float:
 
 def loan_payment_factor(assumptions: LoanAssumptions) -> float:
     """Return monthly P&I plus PMI rate per dollar of financed principal."""
-    return loan_payment_factor_unchecked(validate_assumptions(assumptions))
+    return loan_payment_factor_unchecked(normalize_assumptions(assumptions))
 
 
 def calculate_monthly_breakdown_unchecked(
     price: float,
     clean: LoanAssumptions,
 ) -> MonthlyBreakdown:
-    """Compute unrounded monthly housing cost components for already-validated inputs."""
     if price == 0.0:
         return MonthlyBreakdown()
 
@@ -305,9 +287,8 @@ def calculate_monthly_breakdown(
     home_price: float,
     assumptions: LoanAssumptions,
 ) -> MonthlyBreakdown:
-    """Compute exact unrounded monthly housing cost components for a home price."""
     price = validate_non_negative(home_price, "home_price")
-    clean = validate_assumptions(assumptions)
+    clean = normalize_assumptions(assumptions)
     return calculate_monthly_breakdown_unchecked(price, clean)
 
 
@@ -355,7 +336,6 @@ def _hamilton_round_components(
 def round_monthly_breakdown_unchecked(
     breakdown: MonthlyBreakdown,
 ) -> RoundedMonthlyBreakdown:
-    """Round already-validated monthly components to whole dollars summing to round(total)."""
     values = {
         "principal_and_interest": breakdown.principal_and_interest,
         "property_tax": breakdown.property_tax,
@@ -449,7 +429,6 @@ def _apportion_negative_delta(
 
 
 def apportion_sequence(values: Sequence[float], target_total: int) -> list[int]:
-    """Apportion non-negative floats to integers summing to target_total."""
     count = len(values)
     if count == 0:
         return []
@@ -488,7 +467,6 @@ def refine_max_whole_dollar(
     candidate: int,
     fits: Callable[[int], bool],
 ) -> int:
-    """Adjust an analytical whole-dollar estimate to the exact feasibility boundary."""
     current = max(0, candidate)
     for _ in range(_MAX_BOUNDARY_GUARD_STEPS):
         if current == 0 or fits(current):
@@ -540,7 +518,6 @@ def calculate_max_home_price_unchecked(
     budget: float,
     clean: LoanAssumptions,
 ) -> int:
-    """Compute the largest whole-dollar home price fitting within budget for clean inputs."""
     net_budget = budget - clean.hoa_monthly
     if net_budget < 0.0:
         return 0
@@ -577,7 +554,7 @@ def calculate_max_home_price(
 ) -> int:
     """Compute the largest whole-dollar home price fitting within monthly_budget."""
     budget = validate_non_negative(monthly_budget, "monthly_budget")
-    clean = validate_assumptions(assumptions)
+    clean = normalize_assumptions(assumptions)
     return calculate_max_home_price_unchecked(budget, clean)
 
 
@@ -586,7 +563,6 @@ def build_mortgage_result(
     home_price: float,
     clean: LoanAssumptions,
 ) -> MortgageResult:
-    """Build a MortgageResult from validated home_price and clean LoanAssumptions."""
     if home_price == 0.0:
         return MortgageResult(
             mode=mode,
@@ -633,9 +609,8 @@ def calculate_monthly_payment(
     home_price: float,
     assumptions: LoanAssumptions,
 ) -> MortgageResult:
-    """Calculate monthly payment, breakdown, and lifetime totals for a home price."""
     price = validate_non_negative(home_price, "home_price")
-    clean = validate_assumptions(assumptions)
+    clean = normalize_assumptions(assumptions)
     return build_mortgage_result(CalculatorMode.PAYMENT, price, clean)
 
 
@@ -643,26 +618,36 @@ def calculate_affordability(
     monthly_budget: float,
     assumptions: LoanAssumptions,
 ) -> MortgageResult:
-    """Calculate maximum affordable home price, monthly breakdown, and lifetime totals."""
     budget = validate_non_negative(monthly_budget, "monthly_budget")
-    clean = validate_assumptions(assumptions)
+    clean = normalize_assumptions(assumptions)
     max_price = calculate_max_home_price_unchecked(budget, clean)
     return build_mortgage_result(CalculatorMode.AFFORDABILITY, max_price, clean)
+
+
+def compact_percent(value: float) -> int | float:
+    return int(value) if value.is_integer() else value
+
+
+def _round_dollar_down_payment_to_whole_percent(
+    down_payment_dollars: float,
+    home_price: int,
+) -> int:
+    if down_payment_dollars >= home_price:
+        return 100
+    return min(100, round(down_payment_dollars / home_price * 100))
 
 
 def calculate_down_payment_percent(
     assumptions: LoanAssumptions,
     home_price: int,
 ) -> int | float | None:
-    """Compute buy-only down payment percentage using whole-percent rounding."""
     if home_price <= 0:
         return None
     if assumptions.down_payment_unit is DownPaymentUnit.PERCENT:
-        pct = assumptions.down_payment
-        return int(pct) if pct.is_integer() else pct
-    if assumptions.down_payment >= home_price:
-        return 100
-    return min(100, round(assumptions.down_payment / home_price * 100))
+        return compact_percent(assumptions.down_payment)
+    return _round_dollar_down_payment_to_whole_percent(
+        assumptions.down_payment, home_price
+    )
 
 
 def is_pmi_warning_applicable(

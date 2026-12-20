@@ -1,5 +1,3 @@
-"""Unit tests for the standard-library Markdown renderer."""
-
 from __future__ import annotations
 
 import unittest
