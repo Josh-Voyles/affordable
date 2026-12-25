@@ -180,6 +180,9 @@
                   <button id="loanTypeVaBtn" type="button" role="radio"
                           class="seg-option" data-loan-type="va"
                           aria-checked="false" tabindex="-1">VA</button>
+                  <button id="loanTypeFhaBtn" type="button" role="radio"
+                          class="seg-option" data-loan-type="fha"
+                          aria-checked="false" tabindex="-1">FHA</button>
                 </div>
               </div>
 
@@ -207,6 +210,7 @@
                 <div id="downPaymentControl" class="field-control">
                   <input id="downPayment" name="down_payment" type="text"
                          inputmode="decimal" placeholder="{{down_payment_placeholder}}"
+                         data-fha-percent="{{fha_down_payment_placeholder}}"
                          autocomplete="off">
                   <div id="downPaymentUnitSwitch"
                        class="seg-control seg-control-attached" role="radiogroup"
@@ -346,12 +350,13 @@
                   <span class="stacked-segment" data-part="pmi"></span>
                 </div>
                 <ul id="monthlyBreakdownLegend" class="breakdown-legend"></ul>
+                <div id="fhaSummary" class="empty-hint hidden"></div>
               </div>
 
               <div class="loan-summary-group">
                 <div class="summary-metrics stat-strip">
                   <div class="stat-cell">
-                    <div class="metric-label">Total Cost</div>
+                    <div class="metric-label">Total P&amp;I</div>
                     <div id="totalCost" class="metric-value">$0</div>
                   </div>
                   <div class="stat-cell">

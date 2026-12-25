@@ -6,7 +6,7 @@ Affordable is a dual-mode mortgage calculator built with Python's standard libra
 
 ## About Affordable
 
-Affordable runs as a web application with no external packages required. Open it in your web browser to see a live default estimate across both the summary panel and the **Loan Amortization** section, then choose a mode at the top of the calculator card, enter your target monthly payment or home price along with loan assumptions, and select **Calculate**. The summary panel updates in place with your estimate, complementary down payment summary (percentage in `$` mode or dollar amount in `%` mode), a color-coded monthly breakdown bar (`P&I`, `Tax`, `Insurance`, `HOA`, `PMI`) with whole-dollar and percentage shares, total loan cost, principal, total interest, and a lifetime principal-versus-interest split bar. Below the workspace, the **Loan Amortization** card updates in place with a balance and equity graph, key payoff milestones, an optional extra monthly principal simulator, and a collapsible **Amortization Schedule**.
+Affordable runs in your browser with a local Python server. Choose a mode, enter your monthly budget or home price, and select **Calculate**. The summary shows your down payment, monthly costs, and lifetime principal and interest (P&I). The **Loan Amortization** card shows your balance, equity, and payoff milestones. You can compare extra principal payments or expand the **Amortization Schedule**.
 
 ## Usage
 
@@ -17,7 +17,7 @@ Affordable runs as a web application with no external packages required. Open it
 - **Find Home Price / Find Monthly Payment**: Switch between reverse affordability mode and standard monthly payment mode while keeping shared loan inputs, your current home sale inputs, your selected loan type, and your selected down payment unit. When **Find Home Price** produces a price, use the inline **Test ... in Monthly Payment** link to evaluate that exact price directly in payment mode.
 - **Selling a current home? toggle**: Reveal optional current-home sale fields (sale price, mortgage payoff, current monthly payment, selling costs, buyer closing costs, cash to keep in reserve, and additional cash). Turning it off preserves your entered sale values if you turn it back on.
 - **Use proceeds checkbox** (when selling a home): Automatically rolls available net sale proceeds (after selling costs, buyer closing costs, and any cash reserve) into your down payment. Uncheck it to enter a fixed `$` or `%` down payment target (such as `20%`) and see the exact cash left over or shortfall.
-- **Loan Type `Conventional` / `VA` toggle**: Switch between a conventional loan and a VA loan. Selecting **VA** disables the PMI input (preserving any entered conventional PMI rate if you switch back) and suppresses PMI charges and PMI notices.
+- **Loan Type**: Choose **Conventional**, **VA**, or **FHA**. Only conventional loans use the private mortgage insurance (PMI) field. Affordable restores your PMI entry when you switch back. Select **Calculate** after changing loan types.
 - **Down Payment `$` / `%` toggle**: Switch between entering a fixed dollar down payment or a percentage of the home price. Each unit keeps its own draft value while you compare options.
 - **Reset**: Clear all inputs, reset results to `$0` in place without collapsing panels, and stay in the active mode, loan type, and down payment unit.
 - **Calculate**: Compute your home price or monthly payment estimate, visual cost breakdowns, and loan amortization timeline.
@@ -27,7 +27,7 @@ Affordable runs as a web application with no external packages required. Open it
 
 ### Allowed Inputs
 
-- **Numeric fields**: Enter digits (`0`-`9`) and an optional decimal point (pasted `$` signs and commas are stripped automatically). Leaving a default-backed field blank uses its placeholder default value. When Down Payment is in `%` mode, enter a value from `0` to `100`. When selling a home, enter an **Expected Sale Price** (`Selling Costs` accepts `0` to `100%`; `Buyer Closing Costs` must be below `100%`).
+- **Numeric fields**: Enter digits (`0`-`9`) and an optional decimal point. Affordable removes pasted dollar signs and commas. Blank fields use the displayed defaults. Down payment percentages range from 0% to 100%, with a 3.5% minimum for FHA. When selling a home, enter an **Expected Sale Price**. **Selling Costs** accepts 0% to 100%. **Buyer Closing Costs** must be below 100%.
 
 ### Inputs
 
@@ -38,13 +38,13 @@ Mode-specific primary input (defaults apply when left blank):
 
 Shared loan assumptions (persist when switching modes):
 
-- Loan Type (`Conventional` or `VA`, default `Conventional`)
-- Down Payment (default `$0` in `$` mode, or `0%` in `%` mode)
+- Loan Type (`Conventional`, `VA`, or `FHA`, default `Conventional`)
+- Down Payment (default 3.5% for FHA and zero for other loans, unless you use sale proceeds)
 - Interest Rate (default `6.125%`)
 - Loan Term (`30` or `15` years, default `30`)
 - Expected HOA fee (default `$350/mo`)
 - Property Tax Rate (default `0.74%/yr`)
-- Private Mortgage Insurance (PMI, default `0.00%`; disabled and set to `0` for VA loans)
+- Private Mortgage Insurance (PMI, default `0.00%` for conventional loans, disabled for VA and FHA)
 - Homeowner's Insurance (default `0.74%/yr`)
 
 Optional current-home sale inputs (shown when **Selling a current home?** is enabled):
@@ -61,8 +61,8 @@ Optional current-home sale inputs (shown when **Selling a current home?** is ena
 
 1. Open Affordable. The **Calculator** view loads in **Find Home Price** mode with Loan Type set to **Conventional**, Down Payment set to `$`, and default assumptions pre-calculated in place.
 2. Select **Find Home Price** to estimate maximum home price from a monthly budget, or **Find Monthly Payment** to estimate monthly cost from a home price.
-3. Choose **Conventional** or **VA** for Loan Type, then enter your desired monthly payment or home price along with your down payment (choosing `$` or `%`), interest rate, loan term, HOA fee, property tax rate, PMI rate (for conventional loans), and homeowner's insurance rate, or leave fields blank to use defaults.
-4. Select **Calculate**. The summary panel updates smoothly in place with your headline estimate, down payment percentage or dollar amount, proportional monthly cost bar, total loan cost, principal, interest, and lifetime principal-versus-interest bar. On conventional loans with less than 20% down and `0%` PMI, an inline PMI notice swaps into the summary footer with a one-click **Use VA Loan** action and a dismiss button.
+3. Choose **Conventional**, **VA**, or **FHA**. Enter your budget or price, down payment, and loan assumptions. Leave fields blank to use the defaults.
+4. Select **Calculate**. Review the monthly breakdown and **Total P&I**. For FHA purchases, check the upfront premium and monthly mortgage insurance premium (MIP). For conventional loans below 20% down with 0% PMI, review the PMI notice.
 5. Review the **Loan Amortization** card below the workspace for any financed loan. Inspect individual years on the graph, review key milestones (including 80% and 78% LTV PMI drop-off dates beneath the chart when conventional PMI is active), optionally apply an **Extra Monthly Principal** payment, or expand **Amortization Schedule** to browse **Yearly** and **Monthly** rows.
 6. Select **Reset** to clear all inputs and start over in the active mode, loan type, and down payment unit.
 7. Select **Guide** to open this user guide inside the application.
@@ -71,11 +71,11 @@ Optional current-home sale inputs (shown when **Selling a current home?** is ena
 
 ### What is Affordable?
 
-Affordable helps you plan a mortgage from either a target monthly budget or a target home price. By combining principal and interest, property taxes, homeowner's insurance, HOA fees, and PMI, it estimates:
+Affordable estimates these costs and balances for a monthly budget or home price:
 
 - Maximum house price (or estimated monthly payment)
-- Proportional monthly payment breakdown (`P&I`, `Tax`, `Insurance`, `HOA`, `PMI`)
-- Total loan cost, loan principal, total interest, and principal-versus-interest share
+- Proportional monthly payment breakdown (`P&I`, `Tax`, `Insurance`, `HOA`, and either `PMI` or `FHA MIP` when applicable)
+- Total P&I, loan principal, total interest, and principal-versus-interest share
 - Loan amortization balance and equity curve, payoff milestones (including conventional 80% and 78% LTV PMI drop-off when PMI is active), extra monthly principal savings, and yearly or monthly amortization schedules
 
 ### What information do I need?
@@ -110,6 +110,20 @@ Mortgage calculators produce planning estimates, not exact lender quotes. Proper
 ### What is Private Mortgage Insurance (PMI)?
 
 Lenders often require PMI on conventional loans when a buyer puts down less than 20 percent (loan-to-value ratio above 80 percent). National averages typically range from 0.19% to 2.25% of the loan amount per year, depending on loan size and credit score. Once your loan-to-value ratio drops below 80 percent, you can usually request PMI removal. VA loans do not require PMI, so selecting **VA** disables PMI and suppresses the inline PMI notice.
+
+### How does Affordable estimate an FHA purchase?
+
+The estimate assumes an owner-occupied purchase, a price equal to the adjusted value, and eligibility for maximum financing. Maximum financing generally requires a credit score of at least 580. Scores of 500 to 579 generally require 10% down. Affordable does not check credit, underwriting requirements, or [FHA loan limits by county](https://entp.hud.gov/idapp/html/hicostlook.cfm).
+
+Leave **Down Payment** blank for 3.5% down or enter a larger amount. With **Use proceeds** checked, Affordable uses the cash available after costs and reserves. **Find Home Price** limits the price to what your monthly budget and available down payment dollars support. A custom down payment can still leave a cash shortfall on the sale.
+
+Affordable rounds the base loan down to whole dollars. The difference between the price and the base loan is your down payment. The [upfront MIP](https://www.hud.gov/hud-partners/housing-upfront-late-charges) is 1.75% of the base loan, truncated to cents. Affordable finances the whole dollars and shows any remaining cents separately. Add those cents to the whole-dollar **Cash to Close** estimate.
+
+For example, a $400,000 home with $14,000 down has a $386,000 base loan. Financing $6,755 of upfront MIP raises the principal to $392,755, so starting equity is $7,245. At 6% over 30 years, monthly P&I is $2,354.76 and first-year MIP is $175.93 per month. The monthly payment rounds to $2,531 before taxes, homeowner's insurance, or HOA fees.
+
+The annual MIP rate depends on the original base loan, the loan term, and the original loan-to-value ratio (LTV). LTV is the base loan divided by the price. The $726,200 threshold separates premium rates. It does not cap the loan. At 90% LTV or below, MIP lasts up to 11 years. Above 90%, it lasts for the loan term. Reaching 20% equity later does not cancel FHA MIP. See [HUD Handbook 4000.1, Section II.A.2 and Appendix 1.0](https://www.hud.gov/sites/default/files/Housing/documents/40001-hsgh-Update-18.pdf) (August 12, 2026).
+
+Both modes use the first year's monthly MIP. Affordable [recalculates the monthly premium each year](https://www.hud.gov/hud-partners/housing-premium-calculation) using the average of 12 beginning-of-month balances on the original payment schedule. **Loan Amortization** shows the sum of those monthly premiums separately from **Total P&I**. Extra principal payments can shorten the premium period by paying off the loan early.
 
 ### Does Affordable include the VA funding fee?
 

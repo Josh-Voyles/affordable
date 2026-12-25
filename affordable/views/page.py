@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 
+from models.fha import MIN_DOWN_PERCENT
 from views.api import (
     ALLOWED_LOAN_TERMS,
     FormDefaults,
@@ -134,6 +135,7 @@ def _build_template_context(
         "monthly_placeholder": _format_default(defaults.monthly_payment),
         "home_price_placeholder": _format_default(defaults.home_price),
         "down_payment_placeholder": _format_default(defaults.down_payment),
+        "fha_down_payment_placeholder": _format_default(MIN_DOWN_PERCENT),
         "interest_placeholder": _format_default(defaults.interest_rate),
         "hoa_placeholder": _format_default(defaults.hoa_monthly),
         "tax_placeholder": _format_default(defaults.property_tax),

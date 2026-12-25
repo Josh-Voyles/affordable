@@ -1,6 +1,7 @@
 import {
   formatCompactCurrency,
   formatCurrency,
+  formatCurrencyWithCents,
   formatDuration,
   formatHeroValue,
   formatSignedCurrency,
@@ -14,6 +15,9 @@ function buildSummaryStatusText(state, { isInitial, dismissed }) {
   }
   if (dismissed) {
     return "PMI notice dismissed for this estimate.";
+  }
+  if (state.fha) {
+    return "Total P&I excludes monthly MIP. Check your FHA eligibility and county loan limit with a lender.";
   }
   if (state.home_sale && state.home_price > 0) {
     const hs = state.home_sale;
@@ -109,6 +113,7 @@ export function createSummaryController({
   const heroLabel = document.getElementById("heroLabel");
   const heroValue = document.getElementById("heroValue");
   const downPaymentHeader = document.getElementById("downPaymentHeader");
+  const fhaSummary = document.getElementById("fhaSummary");
   const totalCostEl = document.getElementById("totalCost");
   const principalEl = document.getElementById("principal");
   const interestEl = document.getElementById("interest");
@@ -147,6 +152,7 @@ export function createSummaryController({
     ["house_insurance", "Insurance", theme.vizInsurance],
     ["hoa", "HOA", theme.vizHoa],
     ["pmi", "PMI", theme.vizPmi],
+    ["fha_mip", "FHA MIP", theme.vizPmi],
   ];
 
   const breakdownSegments = new Map();
@@ -338,8 +344,10 @@ export function createSummaryController({
       hs.current_equity_percent !== null &&
       hs.down_payment_percent !== null
     ) {
+      const equity = state.fha?.initial_equity ?? hs.down_payment_applied;
+      const equityPercent = state.fha?.initial_equity_percent ?? hs.down_payment_percent;
       contextItems.push(
-        `Equity: ${formatCompactCurrency(hs.gross_equity)} (${hs.current_equity_percent}%) \u2192 ${formatCompactCurrency(hs.down_payment_applied)} (${hs.down_payment_percent}%)`
+        `Equity: ${formatCompactCurrency(hs.gross_equity)} (${hs.current_equity_percent}%) \u2192 ${formatCompactCurrency(equity)} (${equityPercent}%)`
       );
     }
     if (hs.cash_flow_breakeven_months !== null) {
@@ -362,6 +370,19 @@ export function createSummaryController({
   }
 
   function renderMonthlyBreakdown(state) {
+    const fha = state.fha;
+    fhaSummary.classList.toggle("hidden", !fha);
+    if (fha) {
+      const financed = `${formatCurrency(fha.financed_upfront_mip)} financed`;
+      const upfront = fha.upfront_mip_at_closing
+        ? `${formatCurrencyWithCents(fha.upfront_mip)} (${financed} + ${formatCurrencyWithCents(fha.upfront_mip_at_closing)} at closing)`
+        : financed;
+      fhaSummary.textContent =
+        `FHA base loan: ${formatCurrency(fha.base_loan)} · Starting equity: ${formatCurrency(fha.initial_equity)}\n` +
+        `Upfront MIP: ${upfront}\n` +
+        `First-year MIP: ${formatCurrencyWithCents(fha.first_year_monthly_mip)}/mo ` +
+        `(${fha.annual_mip_percent}% annually for ${formatDuration(fha.duration_months)})`;
+    }
     monthlyBreakdownLegend.replaceChildren();
     const total = Number(state.monthly_payment);
     const breakdown = state.monthly_breakdown;
@@ -511,6 +532,7 @@ export function createSummaryController({
     paymentDeltaBadge.classList.add("hidden");
     handoffPriceBtn.classList.add("hidden");
     homeSaleSummary.classList.add("hidden");
+    fhaSummary.classList.add("hidden");
     monthlyBreakdownContext.textContent = "Monthly Breakdown";
     for (const segment of breakdownSegments.values()) {
       segment.style.flexGrow = "0";
@@ -537,20 +559,6 @@ export function createSummaryController({
 
   function resetPmiDismissed() {
     pmiNoticeDismissed = false;
-  }
-
-  function notifyLoanTypeChanged(loanType) {
-    pmiNoticeDismissed = false;
-    if (!pmiNotice.classList.contains("is-hidden-slot")) {
-      setSummaryFooter({
-        showNotice: false,
-        fallbackText:
-          loanType === "va"
-            ? "VA loan selected. Select Calculate to update."
-            : "Conventional loan selected. Select Calculate to update.",
-        announce: false,
-      });
-    }
   }
 
   function scrollIntoView() {
@@ -587,7 +595,6 @@ export function createSummaryController({
     render,
     clear,
     resetPmiDismissed,
-    notifyLoanTypeChanged,
     scrollIntoView,
     bindEvents,
   };

@@ -80,8 +80,9 @@ const formController = createFormController({
           : "Enter a monthly budget and select Calculate to estimate your max home price.",
     });
   },
-  onLoanTypeChanged: (loanType) => {
-    summaryController.notifyLoanTypeChanged(loanType);
+  onLoanTypeChanged: () => {
+    summaryController.resetPmiDismissed();
+    clearAll({ statusMessage: "Loan type changed. Select Calculate to update." });
   },
   onSubmit: async () => {
     await submitCalculation();
@@ -123,7 +124,6 @@ function renderState(
   state,
   { isInitial = false, animate = false, extraOnly = false, suppressPmiNotice = false } = {}
 ) {
-  formController.syncFromState(state);
   latestState = state;
   summaryController.render(state, {
     isInitial,
@@ -200,6 +200,7 @@ async function applyVaLoanAndRecalculate() {
     latestState && latestState.amortization && latestState.amortization.accelerated
       ? String(latestState.amortization.accelerated.extra_monthly_principal)
       : amortizationController.getExtraDraft();
+  lastCalculatedPayload = null;
   await submitCalculation({
     basePayload,
     extraOverride: activeExtra,

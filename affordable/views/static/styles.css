@@ -205,6 +205,12 @@
       padding: 2px;
       gap: 2px;
     }
+    #loanTypeSwitch {
+      grid-template-columns: minmax(max-content, 2fr) 1fr 1fr;
+    }
+    #loanTypeSwitch .seg-option {
+      padding: 0 4px;
+    }
     .mode-toggle {
       margin-bottom: 12px;
     }
@@ -733,6 +739,9 @@
       padding-top: 14px;
       border-top: 1px solid var(--border);
       font-variant-numeric: tabular-nums lining-nums;
+    }
+    #fhaSummary {
+      white-space: pre-line;
     }
     .breakdown-context {
       font-size: 0.8rem;

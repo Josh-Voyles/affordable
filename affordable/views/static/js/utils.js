@@ -31,6 +31,11 @@ export function formatCurrency(value) {
   return "$" + Number(value).toLocaleString("en-US");
 }
 
+export const formatCurrencyWithCents = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+}).format;
+
 export function formatSignedCurrency(value, { alwaysSign = false } = {}) {
   const num = Number(value);
   if (num < 0) {

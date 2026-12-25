@@ -49,11 +49,11 @@ export function buildChartSeries(state) {
       balance: Number(state.total_principal),
       cumPrincipal: 0,
       cumInterest: 0,
-      equity: Number(state.down_payment_amount),
+      equity: state.fha?.initial_equity ?? Number(state.down_payment_amount),
       equityPct:
-        state.home_price > 0
+        state.fha?.initial_equity_percent ?? (state.home_price > 0
           ? Number(((state.down_payment_amount / state.home_price) * 100).toFixed(1))
-          : 0,
+          : 0),
       accelBalance: accel ? Number(state.total_principal) : null,
     },
   ];

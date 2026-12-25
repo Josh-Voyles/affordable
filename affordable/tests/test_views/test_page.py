@@ -209,9 +209,13 @@ class TestPageRendering(unittest.TestCase):
         loan_radios = [c for c in loan_switch.children if c.attrs.get("role") == "radio"]
         self.assertEqual(
             [r.attrs.get("data-loan-type") for r in loan_radios],
-            ["conventional", "va"],
+            ["conventional", "va", "fha"],
         )
-        self.assertEqual([r.text for r in loan_radios], ["Conventional", "VA"])
+        self.assertEqual([r.text for r in loan_radios], ["Conventional", "VA", "FHA"])
+        self.assertEqual([r.attrs["aria-checked"] for r in loan_radios], ["true", "false", "false"])
+        self.assertEqual([r.attrs["tabindex"] for r in loan_radios], ["0", "-1", "-1"])
+        self.assertEqual(self.dom.by_id["downPayment"].attrs["data-fha-percent"], "3.5")
+        self.assertIn("hidden", self.dom.by_id["fhaSummary"].classes)
 
     def test_pmi_notice_amortization_and_document_order_invariants(self) -> None:
         self.assertEqual(self.dom.find_all(tag="dialog"), [])

@@ -10,13 +10,15 @@ from models.mortgage import (
     CalculatorMode,
     DownPaymentUnit,
     LoanAssumptions,
+    LoanType,
     MortgageResult,
     build_mortgage_result,
     calculate_max_home_price_unchecked,
     calculate_monthly_breakdown_unchecked,
     compact_percent,
-    loan_fraction,
+    loan_amount,
     loan_payment_factor_unchecked,
+    max_fha_price,
     normalize_assumptions,
     refine_max_whole_dollar,
     validate_non_negative,
@@ -300,6 +302,13 @@ def _max_home_price_with_sale_proceeds(
     deployable_cash: int,
     buyer_closing_cost_percent: float,
 ) -> int:
+    if clean_base.loan_type is LoanType.FHA:
+        return max_fha_price(
+            budget,
+            lambda price: _proceeds_assumptions_for_price(
+                price, clean_base, deployable_cash, buyer_closing_cost_percent
+            ),
+        )
     loan_rate = loan_payment_factor_unchecked(clean_base)
     net_budget = budget - clean_base.hoa_monthly
     if net_budget < 0.0:
@@ -362,10 +371,10 @@ def _compute_sale_down_payment_percent(
 
 def _cash_needed_for_percent_price(
     price: int,
-    down_payment_percent: float,
+    assumptions: LoanAssumptions,
     buyer_closing_cost_percent: float,
 ) -> int:
-    loan_principal = round(price * loan_fraction(down_payment_percent))
+    loan_principal = round(loan_amount(price, assumptions))
     down_payment_amount = price - loan_principal
     return down_payment_amount + _buyer_closing_costs(price, buyer_closing_cost_percent)
 
@@ -408,7 +417,7 @@ def _compute_cash_limited_max_price(
 
     candidate = refine_max_whole_dollar(
         math.floor(raw_limit),
-        lambda price: _cash_needed_for_percent_price(price, dp_pct, buy_pct)
+        lambda price: _cash_needed_for_percent_price(price, assumptions, buy_pct)
         <= waterfall.deployable_cash,
     )
     return candidate if candidate < mortgage.home_price else None

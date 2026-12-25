@@ -185,12 +185,12 @@ export function createFormController({
     } else {
       const wasDisabled = downPaymentInput.disabled;
       downPaymentInput.disabled = false;
-      downPaymentInput.placeholder = downPaymentPlaceholders[activeDownPaymentUnit];
       if (wasDisabled) {
         const restored = downPaymentDrafts[activeDownPaymentUnit] || "";
         downPaymentInput.value = restored;
         downPaymentInput.dataset.lastValid = restored;
       }
+      applyDownPaymentUnitUi(activeDownPaymentUnit);
     }
     downPaymentUnitRadios.forEach((radio) => {
       radio.disabled = proceedsOwned;
@@ -266,7 +266,10 @@ export function createFormController({
       radio.tabIndex = selected ? 0 : -1;
     });
     if (!downPaymentInput.disabled) {
-      downPaymentInput.placeholder = downPaymentPlaceholders[activeDownPaymentUnit];
+      const fhaPercent = downPaymentInput.dataset.fhaPercent;
+      downPaymentInput.placeholder = activeLoanType === "fha"
+        ? (activeDownPaymentUnit === "percent" ? fhaPercent : `${fhaPercent}% if blank`)
+        : downPaymentPlaceholders[activeDownPaymentUnit];
     }
   }
 
@@ -295,37 +298,37 @@ export function createFormController({
   }
 
   function applyLoanTypeUi(loanType) {
-    activeLoanType = loanType === "va" ? "va" : "conventional";
-    const isVa = activeLoanType === "va";
+    activeLoanType = loanType;
+    const isFha = loanType === "fha";
+    const disablePmi = loanType !== "conventional";
     loanTypeRadios.forEach((radio) => {
       const selected = radio.dataset.loanType === activeLoanType;
       radio.classList.toggle("active", selected);
       radio.setAttribute("aria-checked", selected ? "true" : "false");
       radio.tabIndex = selected ? 0 : -1;
     });
-    pmiInput.disabled = isVa;
-    pmiInput.placeholder = isVa ? "N/A" : defaultPmiPlaceholder;
-    pmiUnit.textContent = isVa ? "No PMI" : "%";
-    pmiControl.classList.toggle("field-control-disabled", isVa);
-    pmiLabel.classList.toggle("field-disabled", isVa);
-    pmiUnit.classList.toggle("field-disabled", isVa);
+    pmiInput.disabled = disablePmi;
+    pmiLabel.textContent = isFha ? "FHA Mortgage Insurance" : "Private Mortgage Insurance";
+    pmiInput.placeholder = isFha ? "Automatic" : disablePmi ? "N/A" : defaultPmiPlaceholder;
+    pmiUnit.textContent = isFha ? "MIP" : disablePmi ? "No PMI" : "%";
+    pmiControl.classList.toggle("field-control-disabled", disablePmi);
+    pmiLabel.classList.toggle("field-disabled", disablePmi);
+    pmiUnit.classList.toggle("field-disabled", disablePmi);
   }
 
   function syncLoanTypeUi(loanType) {
-    const normalized = loanType === "va" ? "va" : "conventional";
-    if (normalized === activeLoanType) {
+    if (loanType === activeLoanType) {
       return;
     }
-    if (normalized === "va") {
+    if (activeLoanType === "conventional") {
       conventionalPmiDraft = pmiInput.value;
-      pmiInput.value = "";
-      pmiInput.dataset.lastValid = "";
-      applyLoanTypeUi("va");
-    } else {
-      applyLoanTypeUi("conventional");
-      pmiInput.value = conventionalPmiDraft;
-      pmiInput.dataset.lastValid = conventionalPmiDraft;
     }
+    applyLoanTypeUi(loanType);
+    pmiInput.value = pmiInput.disabled ? "" : conventionalPmiDraft;
+    pmiInput.dataset.lastValid = pmiInput.value;
+    const useFhaDefault = loanType === "fha" && !downPaymentInput.disabled &&
+      !downPaymentInput.value && !downPaymentDrafts.percent;
+    applyDownPaymentUnitUi(useFhaDefault ? "percent" : activeDownPaymentUnit);
   }
 
   function focusLoanType(loanType) {
@@ -338,16 +341,12 @@ export function createFormController({
   }
 
   function switchLoanType(loanType, shouldFocus) {
-    if (loanType !== "conventional" && loanType !== "va") {
-      return;
-    }
     if (loanType === activeLoanType) {
       return;
     }
     syncLoanTypeUi(loanType);
     showError("");
-    onLoanTypeChanged(loanType);
-    setFormStatus("Loan type changed. Select Calculate to update.", hasLatestState());
+    onLoanTypeChanged();
     if (shouldFocus) {
       focusLoanType(activeLoanType);
     }
@@ -388,29 +387,6 @@ export function createFormController({
     const text = String(value);
     homePriceInput.value = text;
     homePriceInput.dataset.lastValid = text;
-  }
-
-  function syncFromState(state) {
-    const mode = state.mode === "payment" ? "payment" : "affordability";
-    if (mode !== activeMode) {
-      applyModeUi(mode);
-    }
-    const isProceedsOwned = Boolean(
-      state.home_sale && state.home_sale.down_payment_source === "sale_proceeds"
-    );
-    if (
-      !isProceedsOwned &&
-      (state.down_payment_unit === "dollars" || state.down_payment_unit === "percent") &&
-      state.down_payment_unit !== activeDownPaymentUnit
-    ) {
-      applyDownPaymentUnitUi(state.down_payment_unit);
-    }
-    if (
-      (state.loan_type === "conventional" || state.loan_type === "va") &&
-      state.loan_type !== activeLoanType
-    ) {
-      syncLoanTypeUi(state.loan_type);
-    }
   }
 
   function buildFormPayload() {
@@ -551,7 +527,6 @@ export function createFormController({
     syncLoanTypeUi,
     focusLoanType,
     setHomePriceInput,
-    syncFromState,
     buildFormPayload,
     bindEvents,
   };
