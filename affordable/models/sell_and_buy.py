@@ -319,7 +319,9 @@ def _max_home_price_with_sale_proceeds(
     if clean_base.loan_type is LoanType.VA:
         return max_va_price(
             budget,
-            lambda price: _coupled_monthly_total(price, clean_base, deployable_cash, buyer_closing_cost_percent),
+            lambda price: _coupled_monthly_total(
+                price, clean_base, deployable_cash, buyer_closing_cost_percent
+            ),
         )
     loan_rate = loan_payment_factor_unchecked(clean_base)
     net_budget = budget - clean_base.hoa_monthly
@@ -488,7 +490,9 @@ def _build_home_sale_summary(
     if mortgage.va:
         total_transaction_costs += round(mortgage.va.amount)
         if mortgage.va.mode is VaFeeMode.UPFRONT:
-            total_cash_to_close = round(mortgage.va.down_payment_plus_upfront_fee) + buyer_closing_costs
+            total_cash_to_close = (
+                round(mortgage.va.down_payment_plus_upfront_fee) + buyer_closing_costs
+            )
             cash_transaction_costs = total_transaction_costs
     ending_cash = (
         waterfall.net_sale_proceeds + waterfall.additional_cash - total_cash_to_close
@@ -552,17 +556,12 @@ def _normalize_base_assumptions(
     )
 
 
-def calculate_sell_and_buy_payment(
-    home_price: float,
-    assumptions: LoanAssumptions,
-    home_sale: HomeSaleAssumptions,
+def _result_at_price(
+    mode: CalculatorMode,
+    price: float,
+    clean_base: LoanAssumptions,
+    waterfall: _ValidatedSaleWaterfall,
 ) -> SellAndBuyResult:
-    price = validate_non_negative(home_price, "home_price")
-    waterfall = _validate_home_sale(home_sale)
-    clean_base = _normalize_base_assumptions(
-        assumptions, waterfall.clean.down_payment_source
-    )
-
     if waterfall.clean.down_payment_source is DownPaymentSource.CUSTOM:
         effective = clean_base
     else:
@@ -573,13 +572,25 @@ def calculate_sell_and_buy_payment(
             waterfall.clean.buyer_closing_cost_percent,
         )
 
-    mortgage = build_mortgage_result(CalculatorMode.PAYMENT, price, effective)
-    summary = _build_home_sale_summary(mortgage, effective, waterfall)
+    mortgage = build_mortgage_result(mode, price, effective)
     return SellAndBuyResult(
         mortgage=mortgage,
         effective_assumptions=effective,
-        home_sale=summary,
+        home_sale=_build_home_sale_summary(mortgage, effective, waterfall),
     )
+
+
+def calculate_sell_and_buy_payment(
+    home_price: float,
+    assumptions: LoanAssumptions,
+    home_sale: HomeSaleAssumptions,
+) -> SellAndBuyResult:
+    price = validate_non_negative(home_price, "home_price")
+    waterfall = _validate_home_sale(home_sale)
+    clean_base = _normalize_base_assumptions(
+        assumptions, waterfall.clean.down_payment_source
+    )
+    return _result_at_price(CalculatorMode.PAYMENT, price, clean_base, waterfall)
 
 
 def calculate_sell_and_buy_affordability(
@@ -595,7 +606,6 @@ def calculate_sell_and_buy_affordability(
 
     if waterfall.clean.down_payment_source is DownPaymentSource.CUSTOM:
         max_price = calculate_max_home_price_unchecked(budget, clean_base)
-        effective = clean_base
     else:
         max_price = _max_home_price_with_sale_proceeds(
             budget,
@@ -603,17 +613,4 @@ def calculate_sell_and_buy_affordability(
             waterfall.deployable_cash,
             waterfall.clean.buyer_closing_cost_percent,
         )
-        effective = _proceeds_assumptions_for_price(
-            max_price,
-            clean_base,
-            waterfall.deployable_cash,
-            waterfall.clean.buyer_closing_cost_percent,
-        )
-
-    mortgage = build_mortgage_result(CalculatorMode.AFFORDABILITY, max_price, effective)
-    summary = _build_home_sale_summary(mortgage, effective, waterfall)
-    return SellAndBuyResult(
-        mortgage=mortgage,
-        effective_assumptions=effective,
-        home_sale=summary,
-    )
+    return _result_at_price(CalculatorMode.AFFORDABILITY, max_price, clean_base, waterfall)

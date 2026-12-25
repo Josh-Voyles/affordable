@@ -42,40 +42,14 @@ class MortgageScenario:
 def _evaluate_buy_only(
     mode: CalculatorMode,
     primary_value: float,
-    assumptions: LoanAssumptions,
-) -> tuple[MortgageResult, LoanAssumptions, HomeSaleSummary | None, int | float | None]:
-    clean = normalize_assumptions(assumptions)
-    label = "home_price" if mode is CalculatorMode.PAYMENT else "monthly_budget"
-    value = validate_non_negative(primary_value, label)
+    clean: LoanAssumptions,
+) -> MortgageResult:
     if mode is CalculatorMode.PAYMENT:
-        mortgage = build_mortgage_result(CalculatorMode.PAYMENT, value, clean)
+        price = validate_non_negative(primary_value, "home_price")
     else:
-        max_price = calculate_max_home_price_unchecked(value, clean)
-        mortgage = build_mortgage_result(CalculatorMode.AFFORDABILITY, max_price, clean)
-    down_payment_percent = calculate_down_payment_percent(clean, mortgage.home_price)
-    return mortgage, clean, None, down_payment_percent
-
-
-def _evaluate_sell_and_buy(
-    mode: CalculatorMode,
-    primary_value: float,
-    assumptions: LoanAssumptions,
-    home_sale: HomeSaleAssumptions,
-) -> tuple[MortgageResult, LoanAssumptions, HomeSaleSummary, int | float | None]:
-    if mode is CalculatorMode.PAYMENT:
-        sell_result = calculate_sell_and_buy_payment(
-            primary_value, assumptions, home_sale
-        )
-    else:
-        sell_result = calculate_sell_and_buy_affordability(
-            primary_value, assumptions, home_sale
-        )
-    return (
-        sell_result.mortgage,
-        sell_result.effective_assumptions,
-        sell_result.home_sale,
-        sell_result.home_sale.down_payment_percent,
-    )
+        budget = validate_non_negative(primary_value, "monthly_budget")
+        price = calculate_max_home_price_unchecked(budget, clean)
+    return build_mortgage_result(mode, price, clean)
 
 
 def evaluate_scenario(
@@ -90,13 +64,22 @@ def evaluate_scenario(
         raise ValueError("mode must be a CalculatorMode")
     extra = validate_non_negative(extra_monthly_principal, "extra_monthly_principal")
     if home_sale is None:
-        mortgage, effective_assumptions, home_sale_summary, down_payment_percent = (
-            _evaluate_buy_only(mode, primary_value, assumptions)
+        effective_assumptions = normalize_assumptions(assumptions)
+        mortgage = _evaluate_buy_only(mode, primary_value, effective_assumptions)
+        home_sale_summary = None
+        down_payment_percent = calculate_down_payment_percent(
+            effective_assumptions, mortgage.home_price
         )
     else:
-        mortgage, effective_assumptions, home_sale_summary, down_payment_percent = (
-            _evaluate_sell_and_buy(mode, primary_value, assumptions, home_sale)
-        )
+        if mode is CalculatorMode.PAYMENT:
+            sale = calculate_sell_and_buy_payment(primary_value, assumptions, home_sale)
+        else:
+            sale = calculate_sell_and_buy_affordability(primary_value, assumptions, home_sale)
+        mortgage = sale.mortgage
+        effective_assumptions = sale.effective_assumptions
+        home_sale_summary = sale.home_sale
+        down_payment_percent = home_sale_summary.down_payment_percent
+
     amortization = calculate_amortization_schedule_unchecked(
         mortgage,
         effective_assumptions,

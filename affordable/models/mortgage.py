@@ -226,7 +226,10 @@ def normalize_assumptions(assumptions: LoanAssumptions) -> LoanAssumptions:
     if assumptions.loan_type is LoanType.FHA:
         if not 1 <= loan_term * 12 <= 360:
             raise ValueError("FHA loan terms must be between 1 month and 30 years.")
-        if assumptions.down_payment_unit is DownPaymentUnit.PERCENT and down_payment < fha.MIN_DOWN_PERCENT:
+        if (
+            assumptions.down_payment_unit is DownPaymentUnit.PERCENT
+            and down_payment < fha.MIN_DOWN_PERCENT
+        ):
             raise ValueError("Enter at least 3.5% down for an FHA loan.")
     hoa_monthly = validate_non_negative(assumptions.hoa_monthly, "hoa_monthly")
     property_tax = validate_non_negative(assumptions.property_tax, "property_tax")
@@ -258,7 +261,9 @@ def loan_amount(home_price: float, clean: LoanAssumptions) -> float:
     """Return the base loan before any financed upfront premium."""
     if clean.loan_type is LoanType.FHA:
         return fha.base_loan_amount(
-            home_price, clean.down_payment, percent=clean.down_payment_unit is DownPaymentUnit.PERCENT
+            home_price,
+            clean.down_payment,
+            percent=clean.down_payment_unit is DownPaymentUnit.PERCENT,
         )
     if clean.down_payment_unit is DownPaymentUnit.PERCENT:
         return home_price * loan_fraction(clean.down_payment)
@@ -276,7 +281,9 @@ def _capital_recovery_factor(monthly_rate: float, term_months: float) -> float:
 
 def loan_payment_factor_unchecked(clean: LoanAssumptions) -> float:
     if clean.loan_type is LoanType.FHA:
-        raise ValueError("FHA mortgage insurance depends on the home price. Use the monthly breakdown.")
+        raise ValueError(
+            "FHA mortgage insurance depends on the home price. Use the monthly breakdown."
+        )
     monthly_rate = clean.interest_rate / 1200.0
     term_months = clean.loan_term * 12.0
     return _capital_recovery_factor(monthly_rate, term_months) + clean.pmi / 1200.0
@@ -305,10 +312,15 @@ def _monthly_costs(
     if clean.loan_type is LoanType.VA:
         upfront = va_fee_for_price(price, clean)
     principal = upfront.principal if upfront else loan_amount(price, clean)
-    factor = _capital_recovery_factor(clean.interest_rate / 1200.0, clean.loan_term * 12.0) if principal else 0.0
+    factor = (
+        _capital_recovery_factor(clean.interest_rate / 1200.0, clean.loan_term * 12.0)
+        if principal else 0.0
+    )
     monthly_mip = 0.0
     if clean.loan_type is LoanType.FHA and principal:
-        upfront = fha.FhaInsurance(price, int(principal), clean.loan_term, clean.interest_rate, factor)
+        upfront = fha.FhaInsurance(
+            price, int(principal), clean.loan_term, clean.interest_rate, factor
+        )
         principal = upfront.principal
         monthly_mip = upfront.first_year_monthly_mip
 
@@ -575,13 +587,18 @@ def _max_home_price_percent(
 def max_fha_price(budget: float, assumptions_at: Callable[[int], LoanAssumptions]) -> int:
     initial = assumptions_at(0)
     if initial.down_payment == 0:
-        raise ValueError("No cash available for the 3.5% FHA down payment. Enter a down payment or add cash.")
+        raise ValueError(
+            "No cash available for the 3.5% FHA down payment. Enter a down payment or add cash."
+        )
     if budget <= initial.hoa_monthly and initial.down_payment_unit is DownPaymentUnit.PERCENT:
         return 0
 
     def fits(price: int) -> bool:
         clean = assumptions_at(price)
-        if clean.down_payment_unit is DownPaymentUnit.DOLLARS and not fha.has_minimum_down(price, clean.down_payment):
+        if (
+            clean.down_payment_unit is DownPaymentUnit.DOLLARS
+            and not fha.has_minimum_down(price, clean.down_payment)
+        ):
             return False
         return calculate_monthly_breakdown_unchecked(price, clean).total <= budget
 
@@ -623,7 +640,9 @@ def calculate_max_home_price_unchecked(
         if clean.loan_type is LoanType.FHA:
             return max_fha_price(budget, lambda price: clean)
         if clean.loan_type is LoanType.VA:
-            return max_va_price(budget, lambda price: calculate_monthly_breakdown_unchecked(price, clean).total)
+            return max_va_price(
+                budget, lambda price: calculate_monthly_breakdown_unchecked(price, clean).total
+            )
     net_budget = budget - clean.hoa_monthly
     if net_budget < 0.0:
         return 0
@@ -686,7 +705,9 @@ def build_mortgage_result(
     monthly_breakdown = round_monthly_breakdown_unchecked(exact_monthly)
     home_price_int = round(home_price)
     total_loan_principal = round(principal)
-    down_payment_amount = home_price_int - (round(upfront.base_loan) if upfront else total_loan_principal)
+    down_payment_amount = home_price_int - (
+        round(upfront.base_loan) if upfront else total_loan_principal
+    )
 
     if clean.interest_rate == 0.0:
         total_loan_cost = total_loan_principal
@@ -753,7 +774,9 @@ def calculate_down_payment_percent(
     if assumptions.down_payment_unit is DownPaymentUnit.PERCENT:
         return compact_percent(assumptions.down_payment)
     if assumptions.loan_type is LoanType.VA:
-        return compact_percent(math.floor(min(assumptions.down_payment, home_price) * 10_000 / home_price) / 100)
+        return compact_percent(
+            math.floor(min(assumptions.down_payment, home_price) * 10_000 / home_price) / 100
+        )
     if assumptions.loan_type is LoanType.FHA:
         return compact_percent(min(100.0, round(assumptions.down_payment / home_price * 100, 2)))
     return _round_dollar_down_payment_to_whole_percent(

@@ -470,7 +470,7 @@ class TestMortgagePercentAndPolicy(unittest.TestCase):
                 0,
             ),
             (
-                "fha_3_5pct",
+                "conventional_3_5pct_with_pmi",
                 425000.0,
                 LoanAssumptions(3.5, 6.125, 30.0, 350.0, 0.74, 0.74, 0.55, pct),
                 3554,
@@ -640,7 +640,7 @@ class TestMortgagePercentAndPolicy(unittest.TestCase):
                 65934,
             ),
             (
-                "fha_3_5pct",
+                "conventional_3_5pct_with_pmi",
                 3000.0,
                 LoanAssumptions(3.5, 6.125, 30.0, 350.0, 0.74, 0.74, 0.55, pct),
                 351502,
@@ -864,7 +864,9 @@ class TestMortgagePercentAndPolicy(unittest.TestCase):
                 self.assertEqual(result.total_loan_principal, principal)
                 self.assertEqual(result.down_payment_amount, down)
                 self.assertEqual(result.total_loan_cost, principal)
-                self.assertEqual(calculate_max_home_price(result.exact_monthly.total, assumptions), 200_000)
+                self.assertEqual(
+                    calculate_max_home_price(result.exact_monthly.total, assumptions), 200_000
+                )
 
     def test_va_loan_ignores_pmi_across_payment_and_affordability_modes(self) -> None:
         scenarios = [

@@ -57,7 +57,9 @@ class FundingFee:
             "amount": self.amount,
             "down_payment_plus_upfront_fee": self.down_payment_plus_upfront_fee,
             "initial_equity": equity,
-            "initial_equity_percent": round(equity * 100 / self.home_price, 1) if self.home_price else 0.0,
+            "initial_equity_percent": (
+                round(equity * 100 / self.home_price, 1) if self.home_price else 0.0
+            ),
         }
 
 

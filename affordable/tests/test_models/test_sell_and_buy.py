@@ -25,7 +25,9 @@ from models.va import VaFeeMode
 
 
 class TestSellAndBuyCalculator(unittest.TestCase):
-    def _assert_accounting_identities(self, summary: HomeSaleSummary, financed_fee: int = 0) -> None:
+    def _assert_accounting_identities(
+        self, summary: HomeSaleSummary, financed_fee: int = 0
+    ) -> None:
         self.assertEqual(
             summary.sale_price,
             summary.mortgage_payoff + summary.selling_costs + summary.net_sale_proceeds,
@@ -436,7 +438,9 @@ class TestSellAndBuyCalculator(unittest.TestCase):
 
     def test_va_upfront_fee_and_sale_proceeds_meet_the_down_payment_tier_together(self) -> None:
         loan = LoanAssumptions(0, 6, 30, loan_type=LoanType.VA, va_fee_mode=VaFeeMode.UPFRONT)
-        sale = HomeSaleAssumptions(20_850, selling_cost_percent=0, buyer_closing_cost_percent=3, cash_reserve=2_000)
+        sale = HomeSaleAssumptions(
+            20_850, selling_cost_percent=0, buyer_closing_cost_percent=3, cash_reserve=2_000
+        )
         result = calculate_sell_and_buy_payment(200_000, loan, sale)
         summary = result.home_sale
         self.assertEqual(summary.down_payment_applied, 10_000)
@@ -446,7 +450,10 @@ class TestSellAndBuyCalculator(unittest.TestCase):
         self.assertEqual(summary.ending_cash, 2_000)
         self.assertEqual(result.mortgage.total_loan_principal, 190_000)
         budget = result.mortgage.exact_monthly.total
-        self.assertEqual(calculate_sell_and_buy_affordability(budget, loan, sale).mortgage.home_price, 200_000)
+        self.assertEqual(
+            calculate_sell_and_buy_affordability(budget, loan, sale).mortgage.home_price,
+            200_000,
+        )
         higher = calculate_sell_and_buy_payment(200_001, loan, sale)
         self.assertLess(higher.home_sale.down_payment_applied, 9_000)
         self.assertEqual(higher.home_sale.ending_cash, 2_000)
@@ -454,7 +461,8 @@ class TestSellAndBuyCalculator(unittest.TestCase):
 
     def test_va_custom_down_payment_cash_limit_includes_only_upfront_fees(self) -> None:
         sale = HomeSaleAssumptions(
-            4_300, selling_cost_percent=0, buyer_closing_cost_percent=0, down_payment_source=DownPaymentSource.CUSTOM
+            4_300, selling_cost_percent=0, buyer_closing_cost_percent=0,
+            down_payment_source=DownPaymentSource.CUSTOM,
         )
         for mode in VaFeeMode:
             with self.subTest(mode=mode):
@@ -473,7 +481,8 @@ class TestSellAndBuyCalculator(unittest.TestCase):
 
     def test_va_financed_fee_counts_once_in_cash_flow_break_even(self) -> None:
         sale = HomeSaleAssumptions(
-            20_000, current_monthly_payment=1_000, selling_cost_percent=0, buyer_closing_cost_percent=3,
+            20_000, current_monthly_payment=1_000, selling_cost_percent=0,
+            buyer_closing_cost_percent=3,
             down_payment_source=DownPaymentSource.CUSTOM,
         )
         for mode, months in ((VaFeeMode.FINANCED, 14), (VaFeeMode.UPFRONT, 24)):
