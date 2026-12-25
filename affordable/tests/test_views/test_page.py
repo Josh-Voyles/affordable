@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 import unittest
 
-from views.api import FormDefaults, PMI_WARNING_MESSAGE, calculate_payload
+from views.api import PMI_WARNING_MESSAGE
 from views.page import (
     APP_TITLE,
     MISSING_GUIDE_MESSAGE,
@@ -156,7 +156,7 @@ class TestPageRendering(unittest.TestCase):
         for removed in ("quitButton", "closedScreen", "/api/quit", "/api/reset", "/api/state"):
             self.assertNotIn(removed, self.page)
 
-    def test_bootstrap_json_hydrates_defaults_and_initial_state(self) -> None:
+    def test_page_starts_with_form_defaults_and_no_estimate(self) -> None:
         bootstrap_node = self.dom.by_id["appBootstrap"]
         bootstrap = cast(dict[str, Any], json.loads(bootstrap_node.text))
         self.assertEqual(bootstrap["default_loan_term"], "30")
@@ -166,10 +166,10 @@ class TestPageRendering(unittest.TestCase):
             bootstrap["down_payment_placeholders"],
             {"dollars": "0", "percent": "0"},
         )
-        self.assertEqual(
-            bootstrap["initial_state"],
-            calculate_payload({}, FormDefaults()).to_dict(),
-        )
+        self.assertNotIn("initial_state", bootstrap)
+        self.assertIn("is-empty", self.dom.by_id["summaryCard"].classes)
+        for control in ("jumpToSummaryBtn", "extraMonthlyPrincipal", "applyExtraButton"):
+            self.assertIn("disabled", self.dom.by_id[control].attrs)
 
     def test_dual_mode_tabs_primary_inputs_and_loan_term_controls(self) -> None:
         self.assertTrue(self.dom.find_all(role="tablist"))
@@ -209,9 +209,31 @@ class TestPageRendering(unittest.TestCase):
         loan_radios = [c for c in loan_switch.children if c.attrs.get("role") == "radio"]
         self.assertEqual(
             [r.attrs.get("data-loan-type") for r in loan_radios],
-            ["conventional", "va"],
+            ["conventional", "va", "fha"],
         )
-        self.assertEqual([r.text for r in loan_radios], ["Conventional", "VA"])
+        self.assertEqual([r.text for r in loan_radios], ["Conventional", "VA", "FHA"])
+        self.assertEqual([r.attrs["aria-checked"] for r in loan_radios], ["true", "false", "false"])
+        self.assertEqual([r.attrs["tabindex"] for r in loan_radios], ["0", "-1", "-1"])
+        self.assertEqual(self.dom.by_id["downPayment"].attrs["data-fha-percent"], "3.5")
+        self.assertIn("hidden", self.dom.by_id["fhaSummary"].classes)
+
+    def test_va_fee_controls_and_exemption_guidance(self) -> None:
+        fields = self.dom.by_id["vaFields"]
+        self.assertIn("hidden", fields.classes)
+        self.assertIn("disabled", fields.attrs)
+        self.assertIn("hidden", self.dom.by_id["vaSummary"].classes)
+        for element_id, label, checked in (
+            ("vaFirstUse", "First use", True),
+            ("vaExempt", "Fee exempt", False),
+            ("vaFinanceFee", "Finance fee", True),
+        ):
+            checkbox = self.dom.by_id[element_id]
+            self.assertEqual(checkbox.attrs["type"], "checkbox")
+            self.assertEqual("checked" in checkbox.attrs, checked)
+            self.assertIn(label, fields.full_text)
+        hint = self.dom.by_id["vaFeeHint"]
+        self.assertEqual(self.dom.by_id["vaExempt"].attrs["aria-describedby"], "vaFeeHint")
+        self.assertIn("VA disability compensation", hint.full_text)
 
     def test_pmi_notice_amortization_and_document_order_invariants(self) -> None:
         self.assertEqual(self.dom.find_all(tag="dialog"), [])

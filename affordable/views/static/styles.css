@@ -205,6 +205,12 @@
       padding: 2px;
       gap: 2px;
     }
+    #loanTypeSwitch {
+      grid-template-columns: minmax(max-content, 2fr) 1fr 1fr;
+    }
+    #loanTypeSwitch .seg-option {
+      padding: 0 4px;
+    }
     .mode-toggle {
       margin-bottom: 12px;
     }
@@ -362,6 +368,30 @@
     }
     .field-full {
       grid-column: 1 / -1;
+    }
+    #vaFields {
+      flex-flow: row wrap;
+      gap: 4px clamp(10px, 3vw, 24px);
+      margin: 0;
+      padding: 0;
+      border: none;
+    }
+    #vaFields .status-note {
+      flex-basis: 100%;
+      font-size: 0.75rem;
+    }
+    #vaFields .inline-check {
+      min-height: 24px;
+      gap: 6px;
+      font-size: 0.8125rem;
+    }
+    #vaFields .inline-check:has(:disabled),
+    #vaFields input:disabled {
+      color: var(--text-muted);
+      cursor: not-allowed;
+    }
+    #vaFields a {
+      color: var(--accent);
     }
     .field-label {
       display: block;
@@ -733,6 +763,9 @@
       padding-top: 14px;
       border-top: 1px solid var(--border);
       font-variant-numeric: tabular-nums lining-nums;
+    }
+    #fhaSummary, #vaSummary {
+      white-space: pre-line;
     }
     .breakdown-context {
       font-size: 0.8rem;

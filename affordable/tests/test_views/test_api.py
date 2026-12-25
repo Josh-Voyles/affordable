@@ -542,6 +542,7 @@ class TestCalculationApi(_ApiTestCase):
                 "down_payment_unit": "percent",
                 "pmi": "0.85",
                 "loan_type": "va",
+                "va_fee_mode": "exempt",
             },
         )
         self.assertEqual(conv_zero["pmi_warning"], PMI_WARNING_MESSAGE)
@@ -551,9 +552,52 @@ class TestCalculationApi(_ApiTestCase):
             va_with_pmi["monthly_breakdown"], conv_zero["monthly_breakdown"]
         )
 
+    def test_va_funding_fee_modes_and_purchase_rates(self) -> None:
+        loan = {"mode": "payment", "loan_type": "va", "home_price": 200_000, "down_payment_unit": "percent"}
+        for use, down, rate, amount in (
+            ("first", 0, 2.15, 4_300),
+            ("subsequent", 0, 3.3, 6_600),
+            ("subsequent", 4.99, 3.3, 6_270.66),
+            ("first", 5, 1.5, 2_850),
+            ("subsequent", 5, 1.5, 2_850),
+            ("subsequent", 9.99, 1.5, 2_700.30),
+            ("first", 10, 1.25, 2_250),
+            ("subsequent", 10, 1.25, 2_250),
+        ):
+            with self.subTest(use=use, down=down):
+                status, state = self._post_json("/api/calculate", {**loan, "va_use": use, "down_payment": down})
+                self.assertEqual(status, HTTPStatus.OK)
+                self.assertEqual(state["va"]["mode"], "financed")
+                self.assertEqual(state["va"]["rate_percent"], rate)
+                self.assertEqual(state["va"]["amount"], amount)
+                self.assertEqual(state["total_principal"], round(200_000 - down * 2_000 + amount))
+
+        financed = calculate_payload(loan)
+        upfront = calculate_payload({**loan, "va_fee_mode": "upfront"})
+        exempt = calculate_payload({**loan, "va_fee_mode": "exempt", "va_use": "subsequent"})
+        self.assertEqual(financed.to_dict()["va"]["initial_equity"], -4_300)
+        self.assertEqual(upfront.to_dict()["va"]["down_payment_plus_upfront_fee"], 4_300)
+        self.assertEqual(exempt.to_dict()["va"]["amount"], 0)
+        self.assertEqual(exempt.to_dict()["va"]["down_payment_plus_upfront_fee"], 0)
+        self.assertGreater(financed.total_interest, upfront.total_interest)
+        self.assertGreater(financed.monthly_payment, upfront.monthly_payment)
+        self.assertEqual(upfront.total_principal, 200_000)
+        self.assertEqual(upfront.amortization, exempt.amortization)
+
+    def test_va_options_validate_only_for_va_and_skip_cash_purchases(self) -> None:
+        for bad in ({"va_fee_mode": "waived"}, {"va_fee_mode": True}, {"va_use": "repeat"}, {"va_use": []}):
+            status, _ = self._post_json("/api/calculate", {"loan_type": "va", **bad})
+            self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+            for loan_type in ("conventional", "fha"):
+                self.assertNotIn("va", calculate_payload({"loan_type": loan_type, **bad}).to_dict())
+        for price in (0, 200_000):
+            cash = calculate_payload({"mode": "payment", "loan_type": "va", "home_price": price, "down_payment": 200_000})
+            self.assertIsNone(cash.to_dict()["va"])
+            self.assertIsNone(cash.amortization)
+
     def test_loan_type_api_and_mapping_validation(self) -> None:
         for bad_payload in (
-            {"loan_type": "fha"},
+            {"loan_type": "invalid"},
             {"loan_type": "VA"},
             {"loan_type": ""},
             {"loan_type": True},
@@ -570,6 +614,86 @@ class TestCalculationApi(_ApiTestCase):
         self.assertEqual(payload_none.loan_type, LoanType.CONVENTIONAL)
         with self.assertRaises(ValidationError):
             calculate_payload({"loan_type": True})
+
+    def test_fha_defaults_premiums_and_early_payoff(self) -> None:
+        for unit, pmi in (("dollars", "0.85"), ("percent", "not-a-number")):
+            status, state = self._post_json("/api/calculate", {
+                "mode": "payment", "loan_type": "fha", "down_payment_unit": unit,
+                "down_payment": " ", "extra_monthly_principal": "500000", "pmi": pmi,
+            })
+            self.assertEqual(status, HTTPStatus.OK)
+            self.assertEqual(state["down_payment_unit"], "percent")
+            self.assertEqual(state["down_payment_percent"], 3.5)
+            self.assertEqual(state["down_payment_amount"], 14875)
+            self.assertEqual(state["total_principal"], 417302)
+            fha = state["fha"]
+            self.assertEqual(fha["base_loan"], 410125)
+            self.assertEqual(fha["upfront_mip"], 7177.18)
+            self.assertEqual(fha["financed_upfront_mip"], 7177)
+            self.assertEqual(fha["upfront_mip_at_closing"], 0.18)
+            self.assertEqual(fha["first_year_monthly_mip"], 186.95)
+            self.assertEqual(fha["initial_equity"], 7698)
+            self.assertIsNone(state["pmi_warning"])
+            self.assertEqual(state["monthly_breakdown"]["pmi"], 0)
+            self.assertEqual(state["monthly_breakdown"]["fha_mip"], 187)
+            costs = state["monthly_breakdown"]
+            self.assertEqual(sum(v for k, v in costs.items() if k != "total"), state["monthly_payment"])
+            self.assertEqual(sum(state["monthly_breakdown_shares"].values()), 100)
+            self.assertGreater(state["monthly_breakdown_shares"]["fha_mip"], 0)
+            amort = state["amortization"]
+            self.assertIsNone(amort["pmi_dropoff"])
+            self.assertIsNone(amort["accelerated"]["pmi_dropoff"])
+            self.assertEqual(amort["accelerated"]["total_fha_mip"], 186.95)
+            self.assertEqual(amort["accelerated"]["payoff_months"], 1)
+            self.assertEqual(amort["accelerated"]["total_monthly_outflow"], state["monthly_payment"] + 500000)
+
+    def test_fha_sale_proceeds_override_drafts_and_keep_upfront_mip_out_of_cash(self) -> None:
+        data = {
+            "mode": "payment", "loan_type": "fha", "down_payment_unit": "percent", "down_payment": "1",
+            "home_sale": {"sale_price": 27625, "selling_cost_percent": 0},
+        }
+        status, state = self._post_json("/api/calculate", data)
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertEqual(state["down_payment_unit"], "dollars")
+        self.assertEqual(state["down_payment_amount"], 14875)
+        self.assertEqual(state["home_sale"]["total_cash_to_close"], 27625)
+        self.assertEqual(state["fha"]["upfront_mip_at_closing"], 0.18)
+        self.assertEqual(state["fha"]["financed_upfront_mip"], 7177)
+
+        cash = calculate_payload({**data, "home_sale": {"sale_price": 500000}}).to_dict()
+        self.assertEqual(cash["down_payment_amount"], 425000)
+        self.assertIsNone(cash["fha"])
+        self.assertIsNone(cash["amortization"])
+
+    def test_fha_input_validation_and_no_loan(self) -> None:
+        for inputs in (
+            {"down_payment": "0"},
+            {"down_payment": "3.4999", "down_payment_unit": "percent"},
+            {"mode": "payment", "home_price": 400000, "down_payment": 13999.99},
+            {"monthly_payment": 1e300}, {"mode": "payment", "home_price": 1e300},
+            {"interest_rate": 1e300},
+        ):
+            with self.subTest(inputs=inputs):
+                status, body = self._post_json("/api/calculate", {"loan_type": "fha", **inputs})
+                self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+                self.assertIn("error", body)
+
+        for price in (0, 425000):
+            cash = calculate_payload({
+                "mode": "payment", "loan_type": "fha", "home_price": price, "down_payment": 425000,
+            }).to_dict()
+            self.assertIsNone(cash["fha"])
+            self.assertIsNone(cash["amortization"])
+            self.assertEqual(cash["total_principal"], 0)
+            self.assertEqual(cash["monthly_breakdown"]["fha_mip"], 0)
+            self.assertEqual(cash["monthly_breakdown_shares"]["fha_mip"], 0)
+
+        for loan_type in ("va", "conventional"):
+            state = calculate_payload({"loan_type": loan_type}).to_dict()
+            self.assertNotIn("fha", state)
+            self.assertNotIn("fha_mip", state["monthly_breakdown"])
+            self.assertNotIn("fha_mip", state["monthly_breakdown_shares"])
+            self.assertNotIn("total_fha_mip", state["amortization"])
 
 
 class TestAmortizationAndSellAndBuyApi(_ApiTestCase):

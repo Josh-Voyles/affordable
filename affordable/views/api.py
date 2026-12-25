@@ -5,9 +5,10 @@ from dataclasses import dataclass, field
 from enum import Enum
 import math
 import re
-from typing import TypedDict, TypeVar
+from typing import NotRequired, TypedDict, TypeVar
 
 from models.amortization import AmortizationSchedule, AmortizationScheduleDict
+from models.fha import MIN_DOWN_PERCENT, FhaInsurance, FhaInsuranceDict
 from models.mortgage import (
     CalculatorMode,
     DownPaymentUnit,
@@ -27,6 +28,7 @@ from models.sell_and_buy import (
     HomeSaleSummary,
     HomeSaleSummaryDict,
 )
+from models.va import FundingFee, FundingFeeDict, VaFeeMode, VaUse
 
 NUMERIC_INPUT_PATTERN = re.compile(r"^(?:\d+(?:\.\d*)?|\.\d+)$")
 ALLOWED_LOAN_TERMS: tuple[int, ...] = (30, 15)
@@ -59,6 +61,8 @@ class CalculationPayloadDict(TypedDict):
     loan_type: str
     amortization: AmortizationScheduleDict | None
     home_sale: HomeSaleSummaryDict | None
+    fha: NotRequired[FhaInsuranceDict | None]
+    va: NotRequired[FundingFeeDict | None]
 
 
 @dataclass(frozen=True)
@@ -98,12 +102,14 @@ class CalculationPayload:
     )
     amortization: AmortizationSchedule | None = None
     home_sale: HomeSaleSummary | None = None
+    fha: FhaInsurance | None = None
+    va: FundingFee | None = None
 
     @property
     def down_payment_label(self) -> str:
         if self.down_payment_percent is None:
             return "-"
-        if self.home_sale is not None:
+        if self.home_sale is not None or self.fha or self.va:
             return (
                 f"Down Payment: ${self.down_payment_amount:,} "
                 f"({self.down_payment_percent}%)"
@@ -113,7 +119,7 @@ class CalculationPayload:
         return f"Down Payment: {self.down_payment_percent}%"
 
     def to_dict(self) -> CalculationPayloadDict:
-        return {
+        payload: CalculationPayloadDict = {
             "mode": self.mode.value,
             "home_price": self.home_price,
             "monthly_payment": self.monthly_payment,
@@ -131,6 +137,13 @@ class CalculationPayload:
             "amortization": self.amortization.to_dict() if self.amortization else None,
             "home_sale": self.home_sale.to_dict() if self.home_sale else None,
         }
+        if self.loan_type is LoanType.FHA:
+            payload["fha"] = self.fha.to_dict() if self.fha else None
+            payload["monthly_breakdown"]["fha_mip"] = self.monthly_breakdown.fha_mip
+            payload["monthly_breakdown_shares"]["fha_mip"] = self.monthly_breakdown_shares.fha_mip
+        if self.loan_type is LoanType.VA:
+            payload["va"] = self.va.to_dict() if self.va else None
+        return payload
 
 
 def reject_json_constant(token: str) -> object:
@@ -278,6 +291,7 @@ def _parse_home_sale(
 def _parse_down_payment(
     data: Mapping[str, object],
     defaults: FormDefaults,
+    loan_type: LoanType,
     *,
     ignore_down_payment: bool,
 ) -> tuple[DownPaymentUnit, float]:
@@ -289,6 +303,9 @@ def _parse_down_payment(
         DownPaymentUnit.DOLLARS,
         "Down payment unit must be 'dollars' or 'percent'.",
     )
+    if loan_type is LoanType.FHA:
+        amount = _parse_optional_number(data.get("down_payment"), "Down Payment")
+        return (DownPaymentUnit.PERCENT, MIN_DOWN_PERCENT) if amount is None else (unit, amount)
     default_value = (
         defaults.down_payment_percent
         if unit is DownPaymentUnit.PERCENT
@@ -308,16 +325,17 @@ def _parse_assumptions(
         data.get("loan_type"),
         LoanType,
         LoanType.CONVENTIONAL,
-        "Loan type must be 'conventional' or 'va'.",
+        "Loan type must be 'conventional', 'va', or 'fha'.",
     )
     down_payment_unit, down_payment = _parse_down_payment(
-        data, defaults, ignore_down_payment=ignore_down_payment
+        data, defaults, loan_type, ignore_down_payment=ignore_down_payment
     )
     pmi = (
         _parse_number(data.get("pmi"), defaults.pmi, "Private Mortgage Insurance")
         if loan_type.allows_pmi
         else 0.0
     )
+    va = data if loan_type is LoanType.VA else {}
     return LoanAssumptions(
         down_payment=down_payment,
         interest_rate=_parse_number(
@@ -338,6 +356,13 @@ def _parse_assumptions(
         pmi=pmi,
         down_payment_unit=down_payment_unit,
         loan_type=loan_type,
+        va_fee_mode=_parse_enum(
+            va.get("va_fee_mode"), VaFeeMode, VaFeeMode.FINANCED,
+            "VA funding fee must be 'financed', 'upfront', or 'exempt'.",
+        ),
+        va_use=_parse_enum(
+            va.get("va_use"), VaUse, VaUse.FIRST, "VA loan use must be 'first' or 'subsequent'.",
+        ),
     )
 
 
@@ -391,6 +416,8 @@ def calculate_payload(
         )
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
+    except OverflowError as exc:
+        raise ValidationError("Inputs exceed the supported numeric range.") from exc
 
     mortgage = scenario.mortgage
     pmi_warning = PMI_WARNING_MESSAGE if scenario.pmi_warning_applicable else None
@@ -410,4 +437,6 @@ def calculate_payload(
         loan_type=scenario.effective_assumptions.loan_type,
         amortization=scenario.amortization,
         home_sale=scenario.home_sale,
+        fha=mortgage.fha,
+        va=mortgage.va,
     )

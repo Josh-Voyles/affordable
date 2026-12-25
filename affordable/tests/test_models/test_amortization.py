@@ -239,6 +239,10 @@ class TestAmortizationSchedule(unittest.TestCase):
         sched_va = calculate_amortization_schedule(res_va, va_zero_down)
         assert sched_va is not None
         self.assertIsNone(sched_va.pmi_dropoff)
+        self.assertEqual(res_va.total_loan_principal, 434_138)
+        self.assertEqual(sched_va.month_one_interest, 2_216)
+        self.assertEqual(sched_va.monthly[0].equity, sched_va.month_one_principal - 9_138)
+        self.assertEqual(sched_va.monthly[-1].ending_balance, 0)
 
 
 if __name__ == "__main__":

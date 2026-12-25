@@ -11,6 +11,7 @@ from models.amortization import (
     PmiDropoffDict,
     calculate_amortization_schedule,
 )
+from models.fha import FhaInsurance, FhaInsuranceDict
 from models.mortgage import (
     RECOMMENDED_DOWN_PAYMENT_PERCENT,
     CalculatorMode,
@@ -58,6 +59,8 @@ __all__ = [
     "DEFAULT_SELLING_COST_PERCENT",
     "DownPaymentSource",
     "DownPaymentUnit",
+    "FhaInsurance",
+    "FhaInsuranceDict",
     "HomeSaleAssumptions",
     "HomeSaleSummary",
     "HomeSaleSummaryDict",

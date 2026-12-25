@@ -1,6 +1,7 @@
 import {
   formatCompactCurrency,
   formatCurrency,
+  formatCurrencyWithCents,
   formatDuration,
   formatHeroValue,
   formatSignedCurrency,
@@ -8,12 +9,12 @@ import {
   setSlotLayerVisible,
 } from "./utils.js";
 
-function buildSummaryStatusText(state, { isInitial, dismissed }) {
-  if (isInitial) {
-    return "Showing default assumptions. Edit any field and select Calculate to update.";
-  }
+function buildSummaryStatusText(state, dismissed = false) {
   if (dismissed) {
     return "PMI notice dismissed for this estimate.";
+  }
+  if (state.fha) {
+    return "Total P&I excludes monthly MIP. Check your FHA eligibility and county loan limit with a lender.";
   }
   if (state.home_sale && state.home_price > 0) {
     const hs = state.home_sale;
@@ -31,6 +32,9 @@ function buildSummaryStatusText(state, { isInitial, dismissed }) {
     return "No financed loan. Paid in full at closing.";
   }
   if (state.loan_type === "va") {
+    if (state.va?.mode === "financed" && state.total_interest > 0) {
+      return "VA loans have no PMI. You pay interest on the funding fee when you roll it into the mortgage.";
+    }
     return "VA loan active. Private Mortgage Insurance does not apply.";
   }
   if (state.monthly_breakdown && Number(state.monthly_breakdown.pmi || 0) > 0) {
@@ -40,6 +44,19 @@ function buildSummaryStatusText(state, { isInitial, dismissed }) {
     return "Down payment is 20% or more. Conventional PMI is typically not required.";
   }
   return "Estimate updated for your current loan assumptions.";
+}
+
+function vaFeeSummary(va) {
+  if (va.mode === "exempt") {
+    return "VA funding fee: $0 (exempt)";
+  }
+  const use = va.use === "first" ? "first use" : "subsequent use";
+  const fee = `VA funding fee (${va.rate_percent}%, ${use}): ${formatCurrencyWithCents(va.amount)}`;
+  const base = `Base loan: ${formatCurrencyWithCents(va.base_loan)}`;
+  if (va.mode === "upfront") {
+    return `${fee} at closing\n${base} · Down payment + fee: ${formatCurrencyWithCents(va.down_payment_plus_upfront_fee)}`;
+  }
+  return `${fee} financed\n${base} · Starting equity: ${formatSignedCurrency(va.initial_equity)}`;
 }
 
 function buildSaleAlert(state) {
@@ -109,6 +126,8 @@ export function createSummaryController({
   const heroLabel = document.getElementById("heroLabel");
   const heroValue = document.getElementById("heroValue");
   const downPaymentHeader = document.getElementById("downPaymentHeader");
+  const fhaSummary = document.getElementById("fhaSummary");
+  const vaSummary = document.getElementById("vaSummary");
   const totalCostEl = document.getElementById("totalCost");
   const principalEl = document.getElementById("principal");
   const interestEl = document.getElementById("interest");
@@ -147,6 +166,7 @@ export function createSummaryController({
     ["house_insurance", "Insurance", theme.vizInsurance],
     ["hoa", "HOA", theme.vizHoa],
     ["pmi", "PMI", theme.vizPmi],
+    ["fha_mip", "FHA MIP", theme.vizPmi],
   ];
 
   const breakdownSegments = new Map();
@@ -298,6 +318,9 @@ export function createSummaryController({
     setMetricText(saleCashToCloseEl, formatCurrency(hs.total_cash_to_close), animate);
     saleCashToCloseSubEl.textContent =
       `${formatCompactCurrency(hs.down_payment_applied)} down + ${formatCompactCurrency(hs.buyer_closing_costs)} (${hs.buyer_closing_cost_percent}%)`;
+    if (state.va?.mode === "upfront") {
+      saleCashToCloseSubEl.textContent += ` + ${formatCurrencyWithCents(state.va.amount)} VA fee`;
+    }
 
     saleCashOutcomeEl.classList.remove("metric-positive", "metric-danger", "metric-warn");
     if (hs.cash_shortfall > 0) {
@@ -338,8 +361,11 @@ export function createSummaryController({
       hs.current_equity_percent !== null &&
       hs.down_payment_percent !== null
     ) {
+      const upfront = state.fha ?? state.va;
+      const equity = upfront?.initial_equity ?? hs.down_payment_applied;
+      const equityPercent = upfront?.initial_equity_percent ?? hs.down_payment_percent;
       contextItems.push(
-        `Equity: ${formatCompactCurrency(hs.gross_equity)} (${hs.current_equity_percent}%) \u2192 ${formatCompactCurrency(hs.down_payment_applied)} (${hs.down_payment_percent}%)`
+        `Equity: ${formatCompactCurrency(hs.gross_equity)} (${hs.current_equity_percent}%) \u2192 ${formatCompactCurrency(equity)} (${equityPercent}%)`
       );
     }
     if (hs.cash_flow_breakeven_months !== null) {
@@ -362,6 +388,21 @@ export function createSummaryController({
   }
 
   function renderMonthlyBreakdown(state) {
+    vaSummary.classList.toggle("hidden", !state.va);
+    vaSummary.textContent = state.va ? vaFeeSummary(state.va) : "";
+    const fha = state.fha;
+    fhaSummary.classList.toggle("hidden", !fha);
+    if (fha) {
+      const financed = `${formatCurrency(fha.financed_upfront_mip)} financed`;
+      const upfront = fha.upfront_mip_at_closing
+        ? `${formatCurrencyWithCents(fha.upfront_mip)} (${financed} + ${formatCurrencyWithCents(fha.upfront_mip_at_closing)} at closing)`
+        : financed;
+      fhaSummary.textContent =
+        `FHA base loan: ${formatCurrency(fha.base_loan)} · Starting equity: ${formatCurrency(fha.initial_equity)}\n` +
+        `Upfront MIP: ${upfront}\n` +
+        `First-year MIP: ${formatCurrencyWithCents(fha.first_year_monthly_mip)}/mo ` +
+        `(${fha.annual_mip_percent}% annually for ${formatDuration(fha.duration_months)})`;
+    }
     monthlyBreakdownLegend.replaceChildren();
     const total = Number(state.monthly_payment);
     const breakdown = state.monthly_breakdown;
@@ -450,10 +491,7 @@ export function createSummaryController({
       `Principal ${principalPct}% \u00b7 Interest ${interestPct}%`;
   }
 
-  function render(
-    state,
-    { isInitial = false, animate = false, extraOnly = false, suppressPmiNotice = false } = {}
-  ) {
+  function render(state, { animate = false, extraOnly = false } = {}) {
     const mode = state.mode === "payment" ? "payment" : "affordability";
     summaryCard.classList.remove("is-empty");
     heroLabel.textContent =
@@ -471,28 +509,24 @@ export function createSummaryController({
       renderLoanSplit(state);
     }
 
-    const saleAlert = !isInitial ? buildSaleAlert(state) : null;
+    const saleAlert = buildSaleAlert(state);
     if (saleAlert) {
       setSummaryFooter({
         saleAlert,
         announce: !extraOnly,
       });
     } else if (state.pmi_warning) {
-      const shouldShowNotice = !isInitial && !suppressPmiNotice && !pmiNoticeDismissed;
       setSummaryFooter({
-        showNotice: shouldShowNotice,
+        showNotice: !pmiNoticeDismissed,
         warningMessage: state.pmi_warning,
-        fallbackText: buildSummaryStatusText(state, {
-          isInitial: isInitial || suppressPmiNotice,
-          dismissed: pmiNoticeDismissed,
-        }),
-        announce: !isInitial && !extraOnly,
+        fallbackText: buildSummaryStatusText(state, pmiNoticeDismissed),
+        announce: !extraOnly,
       });
     } else {
       pmiNoticeDismissed = false;
       setSummaryFooter({
         showNotice: false,
-        fallbackText: buildSummaryStatusText(state, { isInitial, dismissed: false }),
+        fallbackText: buildSummaryStatusText(state),
         announce: false,
       });
     }
@@ -511,6 +545,8 @@ export function createSummaryController({
     paymentDeltaBadge.classList.add("hidden");
     handoffPriceBtn.classList.add("hidden");
     homeSaleSummary.classList.add("hidden");
+    fhaSummary.classList.add("hidden");
+    vaSummary.classList.add("hidden");
     monthlyBreakdownContext.textContent = "Monthly Breakdown";
     for (const segment of breakdownSegments.values()) {
       segment.style.flexGrow = "0";
@@ -528,29 +564,13 @@ export function createSummaryController({
     loanSplitCaption.textContent = "Principal \u2014 \u00b7 Interest \u2014";
     setSummaryFooter({
       showNotice: false,
-      fallbackText:
-        summaryMessage ||
-        "Enter your assumptions and select Calculate to update your estimate.",
+      fallbackText: summaryMessage || "Leave fields blank to use the defaults.",
       announce: false,
     });
   }
 
   function resetPmiDismissed() {
     pmiNoticeDismissed = false;
-  }
-
-  function notifyLoanTypeChanged(loanType) {
-    pmiNoticeDismissed = false;
-    if (!pmiNotice.classList.contains("is-hidden-slot")) {
-      setSummaryFooter({
-        showNotice: false,
-        fallbackText:
-          loanType === "va"
-            ? "VA loan selected. Select Calculate to update."
-            : "Conventional loan selected. Select Calculate to update.",
-        announce: false,
-      });
-    }
   }
 
   function scrollIntoView() {
@@ -587,7 +607,6 @@ export function createSummaryController({
     render,
     clear,
     resetPmiDismissed,
-    notifyLoanTypeChanged,
     scrollIntoView,
     bindEvents,
   };

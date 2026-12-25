@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 import math
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from models.mortgage import (
     LoanAssumptions,
@@ -51,6 +51,7 @@ class AcceleratedPayoffDict(TypedDict):
     yearly: list[AmortizationPointDict]
     monthly: list[AmortizationPointDict]
     pmi_dropoff: PmiDropoffDict | None
+    total_fha_mip: NotRequired[float]
 
 
 class AmortizationScheduleDict(TypedDict):
@@ -63,6 +64,7 @@ class AmortizationScheduleDict(TypedDict):
     monthly: list[AmortizationPointDict]
     pmi_dropoff: PmiDropoffDict | None
     accelerated: AcceleratedPayoffDict | None
+    total_fha_mip: NotRequired[float]
 
 
 @dataclass(frozen=True)
@@ -121,9 +123,10 @@ class AcceleratedPayoff:
     yearly: tuple[AmortizationPoint, ...]
     monthly: tuple[AmortizationPoint, ...]
     pmi_dropoff: PmiDropoff | None = None
+    total_fha_mip: float | None = None
 
     def to_dict(self) -> AcceleratedPayoffDict:
-        return {
+        result: AcceleratedPayoffDict = {
             "extra_monthly_principal": self.extra_monthly_principal,
             "payoff_months": self.payoff_months,
             "months_saved": self.months_saved,
@@ -135,6 +138,9 @@ class AcceleratedPayoff:
             "monthly": [point.to_dict() for point in self.monthly],
             "pmi_dropoff": self.pmi_dropoff.to_dict() if self.pmi_dropoff else None,
         }
+        if self.total_fha_mip is not None:
+            result["total_fha_mip"] = self.total_fha_mip
+        return result
 
 
 @dataclass(frozen=True)
@@ -148,9 +154,10 @@ class AmortizationSchedule:
     monthly: tuple[AmortizationPoint, ...]
     pmi_dropoff: PmiDropoff | None = None
     accelerated: AcceleratedPayoff | None = None
+    total_fha_mip: float | None = None
 
     def to_dict(self) -> AmortizationScheduleDict:
-        return {
+        result: AmortizationScheduleDict = {
             "loan_term_years": self.loan_term_years,
             "total_months": self.total_months,
             "month_one_principal": self.month_one_principal,
@@ -161,6 +168,9 @@ class AmortizationSchedule:
             "pmi_dropoff": self.pmi_dropoff.to_dict() if self.pmi_dropoff else None,
             "accelerated": self.accelerated.to_dict() if self.accelerated else None,
         }
+        if self.total_fha_mip is not None:
+            result["total_fha_mip"] = self.total_fha_mip
+        return result
 
 
 def _step_amortization_month(
@@ -320,7 +330,8 @@ def _build_amortization_context(
         raise ValueError("loan_term is outside the supported amortization range")
 
     home_price_float = float(result.home_price)
-    principal_amount = loan_amount(home_price_float, clean)
+    upfront = result.fha or result.va
+    principal_amount = upfront.principal if upfront else loan_amount(home_price_float, clean)
     if principal_amount <= 0.0:
         return None
 
@@ -421,6 +432,7 @@ def _build_accelerated_payoff(
         yearly=accel_yearly,
         monthly=accel_monthly,
         pmi_dropoff=accel_pmi,
+        total_fha_mip=ctx.result.fha.total_mip(len(accel_monthly)) if ctx.result.fha else None,
     )
 
 
@@ -467,6 +479,7 @@ def calculate_amortization_schedule_unchecked(
         monthly=monthly,
         pmi_dropoff=pmi_dropoff,
         accelerated=accelerated,
+        total_fha_mip=result.fha.total_mip(ctx.total_months) if result.fha else None,
     )
 
 

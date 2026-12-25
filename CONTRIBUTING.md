@@ -37,6 +37,8 @@ Run the test suite:
 python3 -m unittest discover -s affordable/tests -t affordable -v
 ```
 
+To check automatic recalculation, open a fresh local calculator tab and run [test_recalculation.js](affordable/tests/test_views/test_recalculation.js) in the browser console.
+
 Run the `flake8` lint and complexity checks enforced by CI:
 
 ```bash

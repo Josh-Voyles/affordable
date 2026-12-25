@@ -40,9 +40,9 @@ flake8 affordable --count --max-complexity=10 --max-line-length=127 --statistics
 
 - **Dual-mode mortgage calculation.** Switch between **Find Home Price** and **Find Monthly Payment** while preserving shared loan assumptions, down payment unit, loan type, and current-home sale inputs.
 - **Sell-and-buy transition planning.** Toggle **Selling a current home?** to calculate net sale proceeds, buyer closing costs, cash left over or shortfall, reserve shortfall, and monthly payment delta, or apply a custom down payment target.
-- **Conventional and VA loan types.** Select **VA** to disable PMI and suppress PMI warnings, or use **Conventional** with inline PMI guidance below 20% down.
+- **Conventional, VA, and FHA purchases.** Conventional loans offer PMI guidance below 20% down. VA loans exclude PMI and let you [finance the VA funding fee, pay at closing, or select an exemption](affordable/docs/user_guide.md#how-does-affordable-calculate-the-va-funding-fee). FHA estimates default to 3.5% down, finance the whole-dollar upfront mortgage insurance premium, and include first-year monthly MIP in both modes. See the [user guide](affordable/docs/user_guide.md#how-does-affordable-estimate-an-fha-purchase) for eligibility assumptions and HUD sources.
 - **Flexible down payment units.** Enter down payments in dollars (`$`) or as a percentage (`%`) in either mode.
-- **Monthly cost breakdown and lifetime totals.** Inspect principal and interest, property tax, homeowner's insurance, HOA fees, and PMI as whole-dollar amounts and percentage shares alongside total loan cost, principal, and interest.
+- **Monthly cost breakdown and lifetime totals.** Inspect principal and interest (P&I), property tax, homeowner's insurance, HOA fees, and mortgage insurance as whole-dollar amounts and percentage shares. The amortization section shows scheduled FHA premiums separately from total P&I.
 - **Interactive loan amortization and extra principal simulator.** Explore balance, equity, and cumulative interest by year, view conventional 80% and 78% LTV PMI drop-off milestones, simulate extra monthly principal savings, and expand yearly or monthly schedules.
 - **Built-in user guide.** Read mortgage term explanations and step-by-step instructions directly in the application.
 - **Zero external runtime dependencies.** Uses Python's built-in `http.server` and `unittest` modules with static CSS and native ES modules served under a strict Content Security Policy.
@@ -61,14 +61,17 @@ flake8 affordable --count --max-complexity=10 --max-line-length=127 --statistics
     ├── models
     │   ├── __init__.py
     │   ├── amortization.py
+    │   ├── fha.py
     │   ├── mortgage.py
     │   ├── scenario.py
-    │   └── sell_and_buy.py
+    │   ├── sell_and_buy.py
+    │   └── va.py
     ├── tests
     │   ├── __init__.py
     │   ├── test_models
     │   │   ├── __init__.py
     │   │   ├── test_amortization.py
+    │   │   ├── test_fha.py
     │   │   ├── test_mortgage.py
     │   │   ├── test_scenario.py
     │   │   └── test_sell_and_buy.py

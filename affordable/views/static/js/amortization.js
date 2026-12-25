@@ -2,8 +2,10 @@ import { createAmortizationChart } from "./amortization_chart.js";
 import {
   bindRadioGroup,
   formatCurrency,
+  formatCurrencyWithCents,
   formatDuration,
   formatMilestoneMonth,
+  formatSignedCurrency,
   setMetricText,
   setStatusSlot,
 } from "./utils.js";
@@ -13,8 +15,8 @@ export function createAmortizationController({
   getFallbackFocus,
   getLatestState,
   bindNumericSanitizer,
+  onExtraInput,
   onApplyExtra,
-  onClearExtra,
 }) {
   const amortizationSubtitle = document.getElementById("amortizationSubtitle");
   const pmiDropoffBanner = document.getElementById("pmiDropoffBanner");
@@ -78,7 +80,18 @@ export function createAmortizationController({
     activeScheduleSeries = "accelerated";
   }
 
-  function renderPmiDropoff(amort, { animate = false } = {}) {
+  function renderInsurance(amort, { animate = false } = {}) {
+    if (amort.total_fha_mip != null) {
+      pmiDropoffBanner.classList.remove("is-neutral");
+      const extra = amort.accelerated
+        ? ` With extra principal: ${formatCurrencyWithCents(amort.accelerated.total_fha_mip)}.`
+        : "";
+      setMetricText(pmiDropoffText,
+        `Scheduled FHA MIP: ${formatCurrencyWithCents(amort.total_fha_mip)} in monthly premiums, recalculated annually.${extra}`,
+        animate
+      );
+      return;
+    }
     const basePmi = amort.pmi_dropoff;
     if (!basePmi) {
       pmiDropoffBanner.classList.add("is-neutral");
@@ -173,7 +186,7 @@ export function createAmortizationController({
         formatCurrency(row.principal),
         formatCurrency(row.interest),
         formatCurrency(row.ending_balance),
-        `${formatCurrency(row.equity)} (${row.equity_percent}%)`,
+        `${formatSignedCurrency(row.equity)} (${row.equity_percent}%)`,
       ];
       for (const text of cells) {
         const td = document.createElement("td");
@@ -231,7 +244,7 @@ export function createAmortizationController({
           ? "No financed balance to amortize"
           : "No financed balance \u00b7 Paid in full at closing",
         chartMessage: "No mortgage balance to amortize",
-        pmiMessage: "PMI Drop-Off: Not applicable (no financed loan).",
+        pmiMessage: "No mortgage insurance applies without a financed loan.",
         scheduleMessage: "No loan balance to amortize for this estimate.",
         extraPlaceholder: "N/A",
         outflowText: `${formatCurrency(state.monthly_payment || 0)}/mo`,
@@ -249,7 +262,7 @@ export function createAmortizationController({
     }
     amortizationSubtitle.textContent = subtitleParts.join(" \u00b7 ");
 
-    renderPmiDropoff(amort, { animate });
+    renderInsurance(amort, { animate });
 
     const accel = amort.accelerated;
     const hasAccel = Boolean(accel);
@@ -300,7 +313,7 @@ export function createAmortizationController({
     renderInactive({
       subtitle: "Select Calculate to generate loan amortization",
       chartMessage: "Select Calculate to plot loan amortization",
-      pmiMessage: "PMI Drop-Off: Select Calculate to view PMI milestones.",
+      pmiMessage: "Select Calculate to view mortgage insurance details.",
       scheduleMessage: "Select Calculate to populate the amortization schedule.",
       extraPlaceholder: "0",
       outflowText: "$0/mo",
@@ -312,6 +325,7 @@ export function createAmortizationController({
 
   function bindEvents() {
     bindNumericSanitizer(extraMonthlyPrincipalInput);
+    extraMonthlyPrincipalInput.addEventListener("input", onExtraInput);
     chart.bindEvents();
 
     bindRadioGroup(
@@ -372,7 +386,7 @@ export function createAmortizationController({
 
     extraPaymentForm.addEventListener("submit", async (event) => {
       event.preventDefault();
-      await onApplyExtra(extraMonthlyPrincipalInput.value);
+      await onApplyExtra();
     });
 
     clearExtraButton.addEventListener("click", async () => {
@@ -381,7 +395,7 @@ export function createAmortizationController({
       }
       extraMonthlyPrincipalInput.value = "";
       extraMonthlyPrincipalInput.dataset.lastValid = "";
-      await onClearExtra();
+      await onApplyExtra();
     });
   }
 

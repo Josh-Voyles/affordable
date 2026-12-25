@@ -6,12 +6,8 @@ import json
 from pathlib import Path
 import re
 
-from views.api import (
-    ALLOWED_LOAN_TERMS,
-    FormDefaults,
-    PMI_WARNING_MESSAGE,
-    calculate_payload,
-)
+from models.fha import MIN_DOWN_PERCENT
+from views.api import ALLOWED_LOAN_TERMS, FormDefaults, PMI_WARNING_MESSAGE
 from views.markdown_renderer import render_markdown
 
 APP_TITLE = "Affordable"
@@ -108,7 +104,6 @@ def _build_template_context(
     defaults: FormDefaults,
     default_term: int,
     guide_html: str,
-    initial_state: Mapping[str, object],
 ) -> dict[str, str]:
     term_options = "\n".join(
         _render_term_option(term, is_default=term == default_term)
@@ -126,7 +121,6 @@ def _build_template_context(
             "dollars": _format_default(defaults.down_payment),
             "percent": _format_default(defaults.down_payment_percent),
         },
-        "initial_state": initial_state,
     }
     return {
         "escaped_title": html.escape(APP_TITLE),
@@ -134,6 +128,7 @@ def _build_template_context(
         "monthly_placeholder": _format_default(defaults.monthly_payment),
         "home_price_placeholder": _format_default(defaults.home_price),
         "down_payment_placeholder": _format_default(defaults.down_payment),
+        "fha_down_payment_placeholder": _format_default(MIN_DOWN_PERCENT),
         "interest_placeholder": _format_default(defaults.interest_rate),
         "hoa_placeholder": _format_default(defaults.hoa_monthly),
         "tax_placeholder": _format_default(defaults.property_tax),
@@ -161,12 +156,10 @@ def render_page(
         if defaults.loan_term in ALLOWED_LOAN_TERMS
         else ALLOWED_LOAN_TERMS[0]
     )
-    initial_state = calculate_payload({}, defaults).to_dict()
     context = _build_template_context(
         defaults=defaults,
         default_term=default_term,
         guide_html=guide_html,
-        initial_state=initial_state,
     )
     template = _INDEX_TEMPLATE_PATH.read_text(encoding="utf-8")
     return render_template(template, context)

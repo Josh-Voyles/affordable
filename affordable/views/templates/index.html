@@ -124,6 +124,7 @@
                            autocomplete="off" disabled>
                     <span class="field-unit">%</span>
                   </div>
+                  <span id="vaClosingHint" class="status-note hidden">Exclude the VA funding fee.</span>
                 </div>
 
                 <div class="field">
@@ -180,6 +181,9 @@
                   <button id="loanTypeVaBtn" type="button" role="radio"
                           class="seg-option" data-loan-type="va"
                           aria-checked="false" tabindex="-1">VA</button>
+                  <button id="loanTypeFhaBtn" type="button" role="radio"
+                          class="seg-option" data-loan-type="fha"
+                          aria-checked="false" tabindex="-1">FHA</button>
                 </div>
               </div>
 
@@ -195,6 +199,29 @@
                 </select>
               </div>
 
+              <fieldset id="vaFields" class="field field-full hidden" disabled>
+                <legend class="sr-only">VA funding fee</legend>
+                <label class="inline-check">
+                  <input id="vaFirstUse" type="checkbox" checked>
+                  First use
+                </label>
+                <label class="inline-check">
+                  <input id="vaExempt" type="checkbox" aria-describedby="vaFeeHint">
+                  Fee exempt
+                </label>
+                <label class="inline-check">
+                  <input id="vaFinanceFee" type="checkbox" aria-describedby="vaPaymentNote" checked>
+                  Finance fee
+                </label>
+                <div class="status-note">
+                  <div id="vaPaymentNote" role="status"></div>
+                  <span id="vaFeeHint">VA disability compensation waives the
+                    <a href="https://www.va.gov/housing-assistance/home-loans/funding-fee-and-closing-costs/"
+                       target="_blank" rel="noopener noreferrer"
+                       aria-label="VA funding fee rules and exemptions">funding fee</a>.</span>
+                </div>
+              </fieldset>
+
               <div class="field">
                 <div class="field-label-row">
                   <label id="downPaymentLabel" class="field-label"
@@ -207,6 +234,7 @@
                 <div id="downPaymentControl" class="field-control">
                   <input id="downPayment" name="down_payment" type="text"
                          inputmode="decimal" placeholder="{{down_payment_placeholder}}"
+                         data-fha-percent="{{fha_down_payment_placeholder}}"
                          autocomplete="off">
                   <div id="downPaymentUnitSwitch"
                        class="seg-control seg-control-attached" role="radiogroup"
@@ -280,8 +308,8 @@
 
             <div class="status-slot form-status-slot">
               <div id="formStatusNormal" class="slot-item form-status-normal">
-                <span id="formStatusText" class="status-note">Default estimate shown. Edit fields and select Calculate.</span>
-                <button id="jumpToSummaryBtn" type="button"
+                <span id="formStatusText" class="status-note">Select Calculate to see your estimate.</span>
+                <button id="jumpToSummaryBtn" type="button" disabled
                         class="status-jump-btn">View summary &#8595;</button>
               </div>
               <div id="errorBanner"
@@ -298,7 +326,7 @@
             </div>
           </form>
 
-          <section id="summaryCard" class="card summary-card"
+          <section id="summaryCard" class="card summary-card is-empty"
                    aria-label="Mortgage estimate summary">
             <div class="summary-live" aria-live="polite">
               <div class="summary-hero">
@@ -346,12 +374,14 @@
                   <span class="stacked-segment" data-part="pmi"></span>
                 </div>
                 <ul id="monthlyBreakdownLegend" class="breakdown-legend"></ul>
+                <div id="fhaSummary" class="empty-hint hidden"></div>
+                <div id="vaSummary" class="empty-hint hidden"></div>
               </div>
 
               <div class="loan-summary-group">
                 <div class="summary-metrics stat-strip">
                   <div class="stat-cell">
-                    <div class="metric-label">Total Cost</div>
+                    <div class="metric-label">Total P&amp;I</div>
                     <div id="totalCost" class="metric-value">$0</div>
                   </div>
                   <div class="stat-cell">
@@ -383,7 +413,7 @@
 
             <div class="status-slot summary-footer-slot">
               <div id="summaryEmptyState" class="empty-hint slot-item">
-                Showing default assumptions. Edit any field and select Calculate to update.
+                Leave fields blank to use the defaults.
               </div>
               <div id="pmiNotice"
                    class="callout callout-warn summary-notice slot-item is-hidden-slot"
@@ -524,11 +554,11 @@
                        for="extraMonthlyPrincipal">Extra Monthly Principal</label>
                 <div id="extraMonthlyControl" class="field-control">
                   <input id="extraMonthlyPrincipal" name="extra_monthly_principal"
-                         type="text" inputmode="decimal" placeholder="0" autocomplete="off">
+                         type="text" inputmode="decimal" placeholder="0" autocomplete="off" disabled>
                   <span id="extraMonthlyUnit" class="field-unit">$/mo</span>
                 </div>
                 <div class="extra-actions">
-                  <button id="applyExtraButton" type="submit"
+                  <button id="applyExtraButton" type="submit" disabled
                           class="btn btn-primary">Apply</button>
                   <button id="clearExtraButton" type="button"
                           class="btn btn-secondary" disabled>Clear</button>
@@ -579,7 +609,7 @@
               <path d="M10 9.25V13.5M10 6.5H10.01" stroke="currentColor"
                     stroke-width="1.75" stroke-linecap="round"/>
             </svg>
-            <span id="pmiDropoffText">PMI Drop-Off: No conventional PMI active on this loan.</span>
+            <span id="pmiDropoffText">Select Calculate to view mortgage insurance details.</span>
           </div>
 
           <details id="scheduleDetails" class="schedule-details">
