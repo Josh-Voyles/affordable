@@ -17,12 +17,12 @@ Affordable runs in your browser with a local Python server. Choose a mode, enter
 - **Find Home Price / Find Monthly Payment**: Switch between reverse affordability mode and standard monthly payment mode while keeping shared loan inputs, your current home sale inputs, your selected loan type, and your selected down payment unit. When **Find Home Price** produces a price, use the inline **Test ... in Monthly Payment** link to evaluate that exact price directly in payment mode.
 - **Selling a current home? toggle**: Reveal optional current-home sale fields (sale price, mortgage payoff, current monthly payment, selling costs, buyer closing costs, cash to keep in reserve, and additional cash). Turning it off preserves your entered sale values if you turn it back on.
 - **Use proceeds checkbox** (when selling a home): Automatically rolls available net sale proceeds (after selling costs, buyer closing costs, and any cash reserve) into your down payment. Uncheck it to enter a fixed `$` or `%` down payment target (such as `20%`) and see the exact cash left over or shortfall.
-- **Loan Type**: Choose **Conventional**, **VA**, or **FHA**. Only conventional loans use the private mortgage insurance (PMI) field. Affordable restores your PMI entry when you switch back. Select **Calculate** after changing loan types.
+- **Loan Type**: Choose **Conventional**, **VA**, or **FHA**. Only conventional loans use the private mortgage insurance (PMI) field. Affordable restores your PMI entry when you switch back.
 - **Down Payment `$` / `%` toggle**: Switch between entering a fixed dollar down payment or a percentage of the home price. Each unit keeps its own draft value while you compare options.
-- **Reset**: Clear all inputs, reset results to `$0` in place without collapsing panels, and stay in the active mode, loan type, and down payment unit.
-- **Calculate**: Compute your home price or monthly payment estimate, visual cost breakdowns, and loan amortization timeline.
+- **Reset**: Clear your inputs and results while keeping the active mode, loan type, and down payment unit. Select **Calculate** again to resume automatic updates.
+- **Calculate**: Select once to get your first estimate. After that, changing a number or setting automatically updates the estimate, cost breakdown, and amortization schedule.
 - **Loan Amortization graph**: Hover, tap, or use the left and right arrow keys (`Home` and `End` jump to Year 0 or payoff) to inspect remaining balance, equity, and cumulative interest for any year.
-- **Extra Monthly Principal**: Inside the **Loan Amortization** card, enter an optional extra monthly dollar amount toward principal and select **Apply** to compare interest saved, time saved, accelerated balance, and earlier PMI drop-off without changing your base qualifying payment or maximum home price. Select **Clear** to return to the baseline schedule.
+- **Extra Monthly Principal**: After calculating a financed loan, enter an extra monthly amount to compare interest savings, payoff dates, loan balances, and PMI drop-off dates. The comparison updates automatically. Your base qualifying payment and maximum home price stay the same. Select **Clear** to return to the baseline schedule.
 - **Amortization Schedule**: Expand the collapsible table at the bottom of the **Loan Amortization** card to view **Yearly** or **Monthly** principal, interest, ending balance, and equity rows. When extra principal is active, switch between **With Extra** and **Baseline**.
 
 ### Allowed Inputs
@@ -60,7 +60,7 @@ Optional current-home sale inputs (shown when **Selling a current home?** is ena
 
 ## Step-by-Step Guide
 
-1. Open Affordable. The **Calculator** view loads in **Find Home Price** mode with Loan Type set to **Conventional**, Down Payment set to `$`, and default assumptions pre-calculated in place.
+1. Open Affordable. The calculator starts in **Find Home Price** mode with a **Conventional** loan and a down payment in dollars. Results stay empty until you select **Calculate**.
 2. Select **Find Home Price** to estimate maximum home price from a monthly budget, or **Find Monthly Payment** to estimate monthly cost from a home price.
 3. Choose **Conventional**, **VA**, or **FHA**. Enter your budget or price, down payment, and loan assumptions. Leave fields blank to use the defaults.
 4. Select **Calculate**. Review the monthly breakdown and **Total P&I**. For FHA purchases, check the upfront premium and monthly mortgage insurance premium (MIP). For conventional loans below 20% down with 0% PMI, review the PMI notice.

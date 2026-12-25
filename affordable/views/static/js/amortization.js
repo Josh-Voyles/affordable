@@ -15,8 +15,8 @@ export function createAmortizationController({
   getFallbackFocus,
   getLatestState,
   bindNumericSanitizer,
+  onExtraInput,
   onApplyExtra,
-  onClearExtra,
 }) {
   const amortizationSubtitle = document.getElementById("amortizationSubtitle");
   const pmiDropoffBanner = document.getElementById("pmiDropoffBanner");
@@ -325,6 +325,7 @@ export function createAmortizationController({
 
   function bindEvents() {
     bindNumericSanitizer(extraMonthlyPrincipalInput);
+    extraMonthlyPrincipalInput.addEventListener("input", onExtraInput);
     chart.bindEvents();
 
     bindRadioGroup(
@@ -385,7 +386,7 @@ export function createAmortizationController({
 
     extraPaymentForm.addEventListener("submit", async (event) => {
       event.preventDefault();
-      await onApplyExtra(extraMonthlyPrincipalInput.value);
+      await onApplyExtra();
     });
 
     clearExtraButton.addEventListener("click", async () => {
@@ -394,7 +395,7 @@ export function createAmortizationController({
       }
       extraMonthlyPrincipalInput.value = "";
       extraMonthlyPrincipalInput.dataset.lastValid = "";
-      await onClearExtra();
+      await onApplyExtra();
     });
   }
 

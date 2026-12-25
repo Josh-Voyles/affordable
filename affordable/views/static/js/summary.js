@@ -9,10 +9,7 @@ import {
   setSlotLayerVisible,
 } from "./utils.js";
 
-function buildSummaryStatusText(state, { isInitial, dismissed }) {
-  if (isInitial) {
-    return "Showing default assumptions. Edit any field and select Calculate to update.";
-  }
+function buildSummaryStatusText(state, dismissed = false) {
   if (dismissed) {
     return "PMI notice dismissed for this estimate.";
   }
@@ -494,10 +491,7 @@ export function createSummaryController({
       `Principal ${principalPct}% \u00b7 Interest ${interestPct}%`;
   }
 
-  function render(
-    state,
-    { isInitial = false, animate = false, extraOnly = false, suppressPmiNotice = false } = {}
-  ) {
+  function render(state, { animate = false, extraOnly = false } = {}) {
     const mode = state.mode === "payment" ? "payment" : "affordability";
     summaryCard.classList.remove("is-empty");
     heroLabel.textContent =
@@ -515,28 +509,24 @@ export function createSummaryController({
       renderLoanSplit(state);
     }
 
-    const saleAlert = !isInitial ? buildSaleAlert(state) : null;
+    const saleAlert = buildSaleAlert(state);
     if (saleAlert) {
       setSummaryFooter({
         saleAlert,
         announce: !extraOnly,
       });
     } else if (state.pmi_warning) {
-      const shouldShowNotice = !isInitial && !suppressPmiNotice && !pmiNoticeDismissed;
       setSummaryFooter({
-        showNotice: shouldShowNotice,
+        showNotice: !pmiNoticeDismissed,
         warningMessage: state.pmi_warning,
-        fallbackText: buildSummaryStatusText(state, {
-          isInitial: isInitial || suppressPmiNotice,
-          dismissed: pmiNoticeDismissed,
-        }),
-        announce: !isInitial && !extraOnly,
+        fallbackText: buildSummaryStatusText(state, pmiNoticeDismissed),
+        announce: !extraOnly,
       });
     } else {
       pmiNoticeDismissed = false;
       setSummaryFooter({
         showNotice: false,
-        fallbackText: buildSummaryStatusText(state, { isInitial, dismissed: false }),
+        fallbackText: buildSummaryStatusText(state),
         announce: false,
       });
     }
@@ -574,9 +564,7 @@ export function createSummaryController({
     loanSplitCaption.textContent = "Principal \u2014 \u00b7 Interest \u2014";
     setSummaryFooter({
       showNotice: false,
-      fallbackText:
-        summaryMessage ||
-        "Enter your assumptions and select Calculate to update your estimate.",
+      fallbackText: summaryMessage || "Leave fields blank to use the defaults.",
       announce: false,
     });
   }

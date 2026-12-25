@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 import unittest
 
-from views.api import FormDefaults, PMI_WARNING_MESSAGE, calculate_payload
+from views.api import PMI_WARNING_MESSAGE
 from views.page import (
     APP_TITLE,
     MISSING_GUIDE_MESSAGE,
@@ -156,7 +156,7 @@ class TestPageRendering(unittest.TestCase):
         for removed in ("quitButton", "closedScreen", "/api/quit", "/api/reset", "/api/state"):
             self.assertNotIn(removed, self.page)
 
-    def test_bootstrap_json_hydrates_defaults_and_initial_state(self) -> None:
+    def test_page_starts_with_form_defaults_and_no_estimate(self) -> None:
         bootstrap_node = self.dom.by_id["appBootstrap"]
         bootstrap = cast(dict[str, Any], json.loads(bootstrap_node.text))
         self.assertEqual(bootstrap["default_loan_term"], "30")
@@ -166,10 +166,10 @@ class TestPageRendering(unittest.TestCase):
             bootstrap["down_payment_placeholders"],
             {"dollars": "0", "percent": "0"},
         )
-        self.assertEqual(
-            bootstrap["initial_state"],
-            calculate_payload({}, FormDefaults()).to_dict(),
-        )
+        self.assertNotIn("initial_state", bootstrap)
+        self.assertIn("is-empty", self.dom.by_id["summaryCard"].classes)
+        for control in ("jumpToSummaryBtn", "extraMonthlyPrincipal", "applyExtraButton"):
+            self.assertIn("disabled", self.dom.by_id[control].attrs)
 
     def test_dual_mode_tabs_primary_inputs_and_loan_term_controls(self) -> None:
         self.assertTrue(self.dom.find_all(role="tablist"))

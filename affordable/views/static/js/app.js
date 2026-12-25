@@ -10,21 +10,6 @@ const DEFAULT_LOAN_TERM = BOOTSTRAP.default_loan_term;
 const DEFAULT_PMI_PLACEHOLDER = BOOTSTRAP.default_pmi_placeholder;
 const DEFAULT_PMI_WARNING = BOOTSTRAP.default_pmi_warning;
 const DOWN_PAYMENT_PLACEHOLDERS = BOOTSTRAP.down_payment_placeholders;
-const INITIAL_STATE = BOOTSTRAP.initial_state;
-
-const INITIAL_PAYLOAD = {
-  mode: "affordability",
-  monthly_payment: "",
-  down_payment: "",
-  down_payment_unit: "dollars",
-  interest_rate: "",
-  loan_term: DEFAULT_LOAN_TERM,
-  property_tax: "",
-  house_insurance: "",
-  hoa_monthly: "",
-  pmi: "",
-  loan_type: "conventional",
-};
 
 const calculatorPage = document.getElementById("calculatorPage");
 const guidePage = document.getElementById("guidePage");
@@ -32,13 +17,24 @@ const calculatorNavButton = document.getElementById("calculatorNavButton");
 const guideNavButton = document.getElementById("guideNavButton");
 
 const theme = readTheme();
-let isShowingInitialDefault = true;
-let lastCalculatedPayload = null;
+let formState = "manual";
+let calculationTimer;
 let latestState = null;
 let calcRequestSeq = 0;
 
+function cancelPendingCalculation() {
+  clearTimeout(calculationTimer);
+  calcRequestSeq += 1;
+}
+
+function scheduleCalculation(calculate) {
+  cancelPendingCalculation();
+  calculationTimer = setTimeout(calculate, 250);
+}
+
 async function fetchCalculation(payload) {
-  const requestId = ++calcRequestSeq;
+  cancelPendingCalculation();
+  const requestId = calcRequestSeq;
   try {
     const response = await fetch("/api/calculate", {
       method: "POST",
@@ -69,24 +65,27 @@ const formController = createFormController({
   defaultLoanTerm: DEFAULT_LOAN_TERM,
   defaultPmiPlaceholder: DEFAULT_PMI_PLACEHOLDER,
   downPaymentPlaceholders: DOWN_PAYMENT_PLACEHOLDERS,
-  hasLatestState: () => Boolean(latestState),
-  onModeSwitch: (mode) => {
-    summaryController.resetPmiDismissed();
-    clearAll({
-      statusMessage: "Switched mode. Select Calculate to update.",
-      summaryMessage:
-        mode === "payment"
-          ? "Enter a home price and select Calculate to estimate your monthly payment."
-          : "Enter a monthly budget and select Calculate to estimate your max home price.",
-    });
+  onChange: ({ mode, loanOptionsChanged, statusMessage } = {}) => {
+    formController.showError("");
+    if (mode || loanOptionsChanged) {
+      summaryController.resetPmiDismissed();
+    }
+    if (formState !== "manual") {
+      formState = "dirty";
+      formController.setFormStatus("Updating estimate…", Boolean(latestState));
+      scheduleCalculation(submitCalculation);
+    } else if (mode) {
+      clearAll({
+        summaryMessage:
+          mode === "payment"
+            ? "Enter a home price and select Calculate to estimate your monthly payment."
+            : "Enter a monthly budget and select Calculate to estimate your max home price.",
+      });
+    } else {
+      formController.setFormStatus(statusMessage);
+    }
   },
-  onLoanTypeChanged: () => {
-    summaryController.resetPmiDismissed();
-    clearAll({ statusMessage: "Loan options changed. Select Calculate to update." });
-  },
-  onSubmit: async () => {
-    await submitCalculation();
-  },
+  onSubmit: submitCalculation,
   onReset: ({ isSellingHome }) => {
     summaryController.resetPmiDismissed();
     clearAll({
@@ -116,52 +115,41 @@ const amortizationController = createAmortizationController({
   getFallbackFocus: () => formController.getFallbackFocus(),
   getLatestState: () => latestState,
   bindNumericSanitizer: (input) => formController.bindNumericSanitizer(input),
-  onApplyExtra: (extraValue) => runExtraPaymentUpdate(extraValue),
-  onClearExtra: () => runExtraPaymentUpdate("0"),
+  onExtraInput: () => {
+    if (formState !== "manual") {
+      scheduleCalculation(runExtraPaymentUpdate);
+    }
+  },
+  onApplyExtra: runExtraPaymentUpdate,
 });
 
-function renderState(
-  state,
-  { isInitial = false, animate = false, extraOnly = false, suppressPmiNotice = false } = {}
-) {
+function renderState(state, options) {
   latestState = state;
-  summaryController.render(state, {
-    isInitial,
-    animate,
-    extraOnly,
-    suppressPmiNotice,
-  });
-  amortizationController.render(state, { extraOnly, animate });
+  summaryController.render(state, options);
+  amortizationController.render(state, options);
 }
 
 function clearAll({ statusMessage, summaryMessage, closeSchedule = false } = {}) {
-  calcRequestSeq += 1;
-  isShowingInitialDefault = false;
-  lastCalculatedPayload = null;
+  cancelPendingCalculation();
+  formState = "manual";
   latestState = null;
   summaryController.clear({
     activeMode: formController.getActiveMode(),
     summaryMessage,
   });
-  formController.setFormStatus(
-    statusMessage || "Select Calculate to update your estimate.",
-    false
-  );
+  formController.setFormStatus(statusMessage);
   amortizationController.clear({ closeSchedule });
 }
 
 async function submitCalculation({
-  basePayload = null,
-  extraOverride = null,
   statusPrefix = "Updated",
   errorFallback = "Unable to calculate mortgage estimate.",
 } = {}) {
+  formState = "dirty";
   formController.showError("");
   amortizationController.showExtraError("");
-  const resolvedBase = basePayload || formController.buildFormPayload();
-  const requestPayload = { ...resolvedBase };
-  const extraDraft =
-    extraOverride !== null ? extraOverride : amortizationController.getExtraDraft();
+  const requestPayload = formController.buildFormPayload();
+  const extraDraft = amortizationController.getExtraDraft();
   if (extraDraft) {
     requestPayload.extra_monthly_principal = extraDraft;
   }
@@ -175,8 +163,7 @@ async function submitCalculation({
     return;
   }
 
-  isShowingInitialDefault = false;
-  lastCalculatedPayload = resolvedBase;
+  formState = "current";
   renderState(result.data, { animate: true });
   const heroSummary =
     result.data.mode === "payment"
@@ -189,24 +176,7 @@ async function applyVaLoanAndRecalculate() {
   formController.focusLoanType("va");
   formController.syncLoanTypeUi("va");
   summaryController.resetPmiDismissed();
-  isShowingInitialDefault = false;
-
-  const { va_fee_mode, va_use } = formController.buildFormPayload();
-  const basePayload = {
-    ...(lastCalculatedPayload || INITIAL_PAYLOAD),
-    loan_type: "va",
-    va_fee_mode,
-    va_use,
-    pmi: "0",
-  };
-  const activeExtra =
-    latestState && latestState.amortization && latestState.amortization.accelerated
-      ? String(latestState.amortization.accelerated.extra_monthly_principal)
-      : amortizationController.getExtraDraft();
-  lastCalculatedPayload = null;
   await submitCalculation({
-    basePayload,
-    extraOverride: activeExtra,
     statusPrefix: "Updated (VA)",
     errorFallback: "Unable to update VA loan estimate.",
   });
@@ -215,18 +185,7 @@ async function applyVaLoanAndRecalculate() {
 async function applySaleProceedsAndRecalculate() {
   formController.setUseSaleProceeds(true);
   summaryController.resetPmiDismissed();
-  const prior = lastCalculatedPayload || formController.buildFormPayload();
-  const basePayload = {
-    ...prior,
-    down_payment: "",
-    down_payment_unit: "dollars",
-    home_sale: {
-      ...(prior.home_sale || {}),
-      down_payment_source: "sale_proceeds",
-    },
-  };
   await submitCalculation({
-    basePayload,
     statusPrefix: "Updated (Sale Proceeds)",
     errorFallback: "Unable to apply sale proceeds.",
   });
@@ -245,12 +204,16 @@ async function handoffPriceToPayment() {
   });
 }
 
-async function runExtraPaymentUpdate(extraValue) {
-  if (!lastCalculatedPayload) {
+async function runExtraPaymentUpdate() {
+  if (!latestState?.amortization) {
     return;
   }
+  if (formState === "dirty") {
+    return submitCalculation();
+  }
   amortizationController.showExtraError("");
-  const payload = { ...lastCalculatedPayload, extra_monthly_principal: extraValue };
+  const payload = formController.buildFormPayload();
+  payload.extra_monthly_principal = amortizationController.getExtraDraft();
   const result = await fetchCalculation(payload);
   if (result.stale) {
     return;
@@ -266,11 +229,7 @@ async function runExtraPaymentUpdate(extraValue) {
   if (data.amortization && data.amortization.accelerated) {
     amortizationController.selectAcceleratedSeries();
   }
-  renderState(data, {
-    animate: true,
-    extraOnly: true,
-    suppressPmiNotice: isShowingInitialDefault,
-  });
+  renderState(data, { animate: true, extraOnly: true });
   if (data.amortization && data.amortization.accelerated) {
     const accel = data.amortization.accelerated;
     amortizationController.announceStatus(
@@ -305,6 +264,4 @@ formController.bindEvents();
 summaryController.bindEvents();
 amortizationController.bindEvents();
 
-lastCalculatedPayload = { ...INITIAL_PAYLOAD };
-renderState(INITIAL_STATE, { isInitial: true });
-formController.setFormStatus("Default estimate shown. Edit fields and select Calculate.", true);
+clearAll();

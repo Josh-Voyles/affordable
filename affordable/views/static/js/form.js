@@ -9,9 +9,7 @@ export function createFormController({
   defaultLoanTerm,
   defaultPmiPlaceholder,
   downPaymentPlaceholders,
-  hasLatestState,
-  onModeSwitch,
-  onLoanTypeChanged,
+  onChange,
   onSubmit,
   onReset,
   onJumpToSummary,
@@ -110,7 +108,7 @@ export function createFormController({
     return activeMode === "payment" ? homePriceInput : monthlyPaymentInput;
   }
 
-  function setFormStatus(message, canJump) {
+  function setFormStatus(message = "Select Calculate to see your estimate.", canJump = false) {
     formStatusText.textContent = message;
     jumpToSummaryBtn.disabled = !canJump;
   }
@@ -166,8 +164,7 @@ export function createFormController({
       return;
     }
     applyModeUi(mode);
-    showError("");
-    onModeSwitch(activeMode);
+    onChange({ mode: activeMode });
     if (shouldFocus) {
       const targetTab = modeTabs.find((tab) => tab.dataset.mode === activeMode);
       if (targetTab) {
@@ -251,13 +248,9 @@ export function createFormController({
         input.dataset.lastValid = restored;
       });
     }
-    showError("");
-    setFormStatus(
-      target
-        ? "Enter your current home sale details and select Calculate."
-        : "Current home sale turned off. Select Calculate to update.",
-      hasLatestState()
-    );
+    onChange({
+      statusMessage: target ? "Enter your current home sale details and select Calculate." : undefined,
+    });
     if (target && !salePriceInput.value.trim()) {
       salePriceInput.focus();
     }
@@ -291,8 +284,7 @@ export function createFormController({
     const restored = downPaymentDrafts[activeDownPaymentUnit] || "";
     downPaymentInput.value = restored;
     downPaymentInput.dataset.lastValid = restored;
-    showError("");
-    setFormStatus("Inputs changed. Select Calculate to update.", hasLatestState());
+    onChange();
     if (shouldFocus) {
       const targetRadio = downPaymentUnitRadios.find(
         (radio) => radio.dataset.unit === activeDownPaymentUnit
@@ -371,8 +363,7 @@ export function createFormController({
       return;
     }
     syncLoanTypeUi(loanType);
-    showError("");
-    onLoanTypeChanged();
+    onChange({ loanOptionsChanged: true });
     if (shouldFocus) {
       focusLoanType(activeLoanType);
     }
@@ -397,8 +388,7 @@ export function createFormController({
       return;
     }
     applyLoanTermUi(normalized);
-    showError("");
-    setFormStatus("Inputs changed. Select Calculate to update.", hasLatestState());
+    onChange();
     if (shouldFocus) {
       const targetRadio = loanTermRadios.find(
         (radio) => radio.dataset.loanTerm === activeLoanTerm
@@ -513,21 +503,17 @@ export function createFormController({
     );
 
     loanTermSelect.addEventListener("change", () => {
-      applyLoanTermUi(loanTermSelect.value);
+      switchLoanTerm(loanTermSelect.value, false);
     });
 
     vaFields.addEventListener("change", () => {
       updateVaOptions();
-      showError("");
-      onLoanTypeChanged();
+      onChange({ loanOptionsChanged: true });
     });
 
     formTextInputs.forEach((input) => {
       bindNumericSanitizer(input);
-      input.addEventListener("input", () => {
-        showError("");
-        setFormStatus("Inputs changed. Select Calculate to update.", hasLatestState());
-      });
+      input.addEventListener("input", () => onChange());
     });
 
     sellingHomeSwitch.addEventListener("click", () => {
@@ -536,8 +522,7 @@ export function createFormController({
 
     useSaleProceedsCheckbox.addEventListener("change", () => {
       setUseSaleProceeds(useSaleProceedsCheckbox.checked);
-      showError("");
-      setFormStatus("Inputs changed. Select Calculate to update.", hasLatestState());
+      onChange();
     });
 
     jumpToSummaryBtn.addEventListener("click", () => {
