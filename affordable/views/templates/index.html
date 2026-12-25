@@ -124,6 +124,7 @@
                            autocomplete="off" disabled>
                     <span class="field-unit">%</span>
                   </div>
+                  <span id="vaClosingHint" class="status-note hidden">Exclude the VA funding fee.</span>
                 </div>
 
                 <div class="field">
@@ -197,6 +198,29 @@
                   {{term_options}}
                 </select>
               </div>
+
+              <fieldset id="vaFields" class="field field-full hidden" disabled>
+                <legend class="sr-only">VA funding fee</legend>
+                <label class="inline-check">
+                  <input id="vaFirstUse" type="checkbox" checked>
+                  First use
+                </label>
+                <label class="inline-check">
+                  <input id="vaExempt" type="checkbox" aria-describedby="vaFeeHint">
+                  Fee exempt
+                </label>
+                <label class="inline-check">
+                  <input id="vaFinanceFee" type="checkbox" aria-describedby="vaPaymentNote" checked>
+                  Finance fee
+                </label>
+                <div class="status-note">
+                  <div id="vaPaymentNote" role="status"></div>
+                  <span id="vaFeeHint">VA disability compensation waives the
+                    <a href="https://www.va.gov/housing-assistance/home-loans/funding-fee-and-closing-costs/"
+                       target="_blank" rel="noopener noreferrer"
+                       aria-label="VA funding fee rules and exemptions">funding fee</a>.</span>
+                </div>
+              </fieldset>
 
               <div class="field">
                 <div class="field-label-row">
@@ -351,6 +375,7 @@
                 </div>
                 <ul id="monthlyBreakdownLegend" class="breakdown-legend"></ul>
                 <div id="fhaSummary" class="empty-hint hidden"></div>
+                <div id="vaSummary" class="empty-hint hidden"></div>
               </div>
 
               <div class="loan-summary-group">

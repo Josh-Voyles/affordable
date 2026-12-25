@@ -369,6 +369,30 @@
     .field-full {
       grid-column: 1 / -1;
     }
+    #vaFields {
+      flex-flow: row wrap;
+      gap: 4px clamp(10px, 3vw, 24px);
+      margin: 0;
+      padding: 0;
+      border: none;
+    }
+    #vaFields .status-note {
+      flex-basis: 100%;
+      font-size: 0.75rem;
+    }
+    #vaFields .inline-check {
+      min-height: 24px;
+      gap: 6px;
+      font-size: 0.8125rem;
+    }
+    #vaFields .inline-check:has(:disabled),
+    #vaFields input:disabled {
+      color: var(--text-muted);
+      cursor: not-allowed;
+    }
+    #vaFields a {
+      color: var(--accent);
+    }
     .field-label {
       display: block;
       font-size: 0.78rem;
@@ -740,7 +764,7 @@
       border-top: 1px solid var(--border);
       font-variant-numeric: tabular-nums lining-nums;
     }
-    #fhaSummary {
+    #fhaSummary, #vaSummary {
       white-space: pre-line;
     }
     .breakdown-context {

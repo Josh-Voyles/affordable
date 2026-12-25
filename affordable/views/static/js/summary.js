@@ -35,6 +35,9 @@ function buildSummaryStatusText(state, { isInitial, dismissed }) {
     return "No financed loan. Paid in full at closing.";
   }
   if (state.loan_type === "va") {
+    if (state.va?.mode === "financed" && state.total_interest > 0) {
+      return "VA loans have no PMI. You pay interest on the funding fee when you roll it into the mortgage.";
+    }
     return "VA loan active. Private Mortgage Insurance does not apply.";
   }
   if (state.monthly_breakdown && Number(state.monthly_breakdown.pmi || 0) > 0) {
@@ -44,6 +47,19 @@ function buildSummaryStatusText(state, { isInitial, dismissed }) {
     return "Down payment is 20% or more. Conventional PMI is typically not required.";
   }
   return "Estimate updated for your current loan assumptions.";
+}
+
+function vaFeeSummary(va) {
+  if (va.mode === "exempt") {
+    return "VA funding fee: $0 (exempt)";
+  }
+  const use = va.use === "first" ? "first use" : "subsequent use";
+  const fee = `VA funding fee (${va.rate_percent}%, ${use}): ${formatCurrencyWithCents(va.amount)}`;
+  const base = `Base loan: ${formatCurrencyWithCents(va.base_loan)}`;
+  if (va.mode === "upfront") {
+    return `${fee} at closing\n${base} · Down payment + fee: ${formatCurrencyWithCents(va.down_payment_plus_upfront_fee)}`;
+  }
+  return `${fee} financed\n${base} · Starting equity: ${formatSignedCurrency(va.initial_equity)}`;
 }
 
 function buildSaleAlert(state) {
@@ -114,6 +130,7 @@ export function createSummaryController({
   const heroValue = document.getElementById("heroValue");
   const downPaymentHeader = document.getElementById("downPaymentHeader");
   const fhaSummary = document.getElementById("fhaSummary");
+  const vaSummary = document.getElementById("vaSummary");
   const totalCostEl = document.getElementById("totalCost");
   const principalEl = document.getElementById("principal");
   const interestEl = document.getElementById("interest");
@@ -304,6 +321,9 @@ export function createSummaryController({
     setMetricText(saleCashToCloseEl, formatCurrency(hs.total_cash_to_close), animate);
     saleCashToCloseSubEl.textContent =
       `${formatCompactCurrency(hs.down_payment_applied)} down + ${formatCompactCurrency(hs.buyer_closing_costs)} (${hs.buyer_closing_cost_percent}%)`;
+    if (state.va?.mode === "upfront") {
+      saleCashToCloseSubEl.textContent += ` + ${formatCurrencyWithCents(state.va.amount)} VA fee`;
+    }
 
     saleCashOutcomeEl.classList.remove("metric-positive", "metric-danger", "metric-warn");
     if (hs.cash_shortfall > 0) {
@@ -344,8 +364,9 @@ export function createSummaryController({
       hs.current_equity_percent !== null &&
       hs.down_payment_percent !== null
     ) {
-      const equity = state.fha?.initial_equity ?? hs.down_payment_applied;
-      const equityPercent = state.fha?.initial_equity_percent ?? hs.down_payment_percent;
+      const upfront = state.fha ?? state.va;
+      const equity = upfront?.initial_equity ?? hs.down_payment_applied;
+      const equityPercent = upfront?.initial_equity_percent ?? hs.down_payment_percent;
       contextItems.push(
         `Equity: ${formatCompactCurrency(hs.gross_equity)} (${hs.current_equity_percent}%) \u2192 ${formatCompactCurrency(equity)} (${equityPercent}%)`
       );
@@ -370,6 +391,8 @@ export function createSummaryController({
   }
 
   function renderMonthlyBreakdown(state) {
+    vaSummary.classList.toggle("hidden", !state.va);
+    vaSummary.textContent = state.va ? vaFeeSummary(state.va) : "";
     const fha = state.fha;
     fhaSummary.classList.toggle("hidden", !fha);
     if (fha) {
@@ -533,6 +556,7 @@ export function createSummaryController({
     handoffPriceBtn.classList.add("hidden");
     homeSaleSummary.classList.add("hidden");
     fhaSummary.classList.add("hidden");
+    vaSummary.classList.add("hidden");
     monthlyBreakdownContext.textContent = "Monthly Breakdown";
     for (const segment of breakdownSegments.values()) {
       segment.style.flexGrow = "0";

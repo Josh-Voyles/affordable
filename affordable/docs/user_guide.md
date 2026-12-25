@@ -39,6 +39,7 @@ Mode-specific primary input (defaults apply when left blank):
 Shared loan assumptions (persist when switching modes):
 
 - Loan Type (`Conventional`, `VA`, or `FHA`, default `Conventional`)
+- VA only: **First use** and **Finance fee** are checked by default.
 - Down Payment (default 3.5% for FHA and zero for other loans, unless you use sale proceeds)
 - Interest Rate (default `6.125%`)
 - Loan Term (`30` or `15` years, default `30`)
@@ -95,7 +96,7 @@ Affordable estimates these costs and balances for a monthly budget or home price
 Turn on **Selling a current home?** to connect your existing home equity to your next purchase in either **Find Home Price** or **Find Monthly Payment** mode:
 
 - **Net Sale Proceeds**: `Expected Sale Price - Mortgage Payoff - Selling Costs`. Negative proceeds are preserved when payoff and selling costs exceed the sale price so an underwater sale is never hidden.
-- **Cash to Close**: `Down Payment + Buyer Closing Costs`. By default (**Use proceeds** checked), Affordable rolls your net proceeds plus any **Additional Cash**, minus **Cash to Keep** and **Buyer Closing Costs**, directly into your down payment. In **Find Home Price** mode, buyer closing costs scale simultaneously with the estimated purchase price.
+- **Cash to Close** includes the down payment, buyer closing costs, and any VA funding fee you pay at closing. With **Use proceeds** checked, Affordable sets aside your cash reserve and closing expenses before applying the remaining cash to your down payment.
 - **Custom Down Payment Target**: Uncheck **Use proceeds** to test a specific `$` or `%` down payment (for example, `20%` down to avoid PMI). The summary panel shows whether you have cash left over, a reserve shortfall, or a cash shortfall at closing (along with a one-click **Use Sale Proceeds** action when short).
 - **Stay vs. Move Snapshot**: Entering your **Current Payment** adds your monthly and annual payment change directly under the headline figure, alongside total round-trip switching costs, mortgage balance shift, equity shift, and a cash-flow break-even timeline when your new monthly payment is lower than your current one.
 
@@ -125,9 +126,27 @@ The annual MIP rate depends on the original base loan, the loan term, and the or
 
 Both modes use the first year's monthly MIP. Affordable [recalculates the monthly premium each year](https://www.hud.gov/hud-partners/housing-premium-calculation) using the average of 12 beginning-of-month balances on the original payment schedule. **Loan Amortization** shows the sum of those monthly premiums separately from **Total P&I**. Extra principal payments can shorten the premium period by paying off the loan early.
 
-### Does Affordable include the VA funding fee?
+### How does Affordable calculate the VA funding fee?
 
-No. VA funding fees depend on first or subsequent use, down payment tier, whether the fee is financed, and disability or service exemptions. Affordable models VA loans without PMI and excludes upfront loan fees, consistent with other closing costs.
+Select **VA**. If you've used a VA home loan before, uncheck **First use**. Leave it checked if your only prior VA purchase was a manufactured home. Ask your lender if you're unsure.
+
+Affordable applies the [VA purchase rates effective April 7, 2023](https://www.va.gov/housing-assistance/home-loans/funding-fee-and-closing-costs/) to the base loan (price minus down payment). The rate depends on your down payment as a share of the purchase price, before rounding.
+
+- Below 5% down, the fee is 2.15% for first use or 3.3% for subsequent use.
+- From 5% to less than 10% down, the fee is 1.5% for either use.
+- At 10% down or more, the fee is 1.25% for either use.
+
+For example, a $200,000 purchase with $10,000 down has a $190,000 base loan and a $2,850 funding fee.
+
+- Leave **Finance fee** checked to roll the fee into your $192,850 mortgage. You pay interest on the fee, and your starting equity is $7,150.
+- Uncheck **Finance fee** to pay at closing. You borrow $190,000 and bring $12,850 plus other closing costs.
+- Check **Fee exempt** if you qualify. You borrow $190,000 and bring $10,000 plus other closing costs. The other two boxes stay disabled until you uncheck it.
+
+If you receive VA compensation for a service-connected disability, you qualify for an exemption. You also qualify if you're eligible for that compensation but receive retirement or active-duty pay instead. Other exemptions cover surviving spouses receiving Dependency and Indemnity Compensation, certain pre-discharge ratings, and active-duty Purple Heart recipients who provide evidence by closing. Confirm your status with your lender and review the [VA exemption and refund rules](https://www.va.gov/housing-assistance/home-loans/funding-fee-and-closing-costs/). A pending disability claim alone doesn't establish an exemption.
+
+If you're selling a home, leave the fee out of **Buyer Closing Costs**. Affordable counts it once in switching costs. The cash-flow break-even estimate uses only costs you pay upfront because your monthly payment already includes any financed fee.
+
+With **Use proceeds** checked, paying the fee at closing leaves less cash for the down payment and can change your fee rate. Both calculator modes account for that change.
 
 ### What is an HOA fee?
 
@@ -141,7 +160,7 @@ Reference state tables at https://www.tax-rates.org/taxtables/property-tax-by-st
 
 ## Additional Considerations
 
-- **Further expenses**: Buy-only mode excludes closing costs; sell-and-buy mode estimates selling and buyer closing costs as editable percentages. Both modes exclude capital gains taxes, bridge loans, moving costs, and ongoing maintenance.
+- **Further expenses**: Buy-only mode shows the VA funding fee but excludes other closing costs. Sell-and-buy mode estimates selling and buyer closing costs as editable percentages. Both modes exclude capital gains taxes, bridge loans, moving costs, and ongoing maintenance.
 - **Input accuracy**: Output estimates depend on accurate, current rate assumptions.
 - **Financial decisions**: Do not base purchase decisions solely on calculator output. Seek qualified professional advice for your situation.
 - **Responsibility**: Developers and contributors are not responsible for inaccuracies or decisions made from these estimates.

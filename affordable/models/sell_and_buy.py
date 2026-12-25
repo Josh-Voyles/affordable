@@ -13,16 +13,20 @@ from models.mortgage import (
     LoanType,
     MortgageResult,
     build_mortgage_result,
+    calculate_down_payment_percent,
     calculate_max_home_price_unchecked,
     calculate_monthly_breakdown_unchecked,
     compact_percent,
     loan_amount,
     loan_payment_factor_unchecked,
     max_fha_price,
+    max_va_price,
     normalize_assumptions,
     refine_max_whole_dollar,
+    va_fee_for_price,
     validate_non_negative,
 )
+from models.va import VaFeeMode, down_payment_after_fee
 
 DEFAULT_SELLING_COST_PERCENT = 7.0
 DEFAULT_BUYER_CLOSING_COST_PERCENT = 3.0
@@ -252,10 +256,13 @@ def _proceeds_assumptions_for_price(
     buyer_closing_cost_percent: float,
 ) -> LoanAssumptions:
     buy_costs = _buyer_closing_costs(round(price), buyer_closing_cost_percent)
-    down_payment = max(0, deployable_cash - buy_costs)
+    available = max(0, deployable_cash - buy_costs)
+    down_payment = float(available)
+    if clean_base.loan_type is LoanType.VA and clean_base.va_fee_mode is VaFeeMode.UPFRONT:
+        down_payment = down_payment_after_fee(price, available, clean_base.va_use)
     return replace(
         clean_base,
-        down_payment=float(down_payment),
+        down_payment=down_payment,
         down_payment_unit=DownPaymentUnit.DOLLARS,
     )
 
@@ -309,6 +316,11 @@ def _max_home_price_with_sale_proceeds(
                 price, clean_base, deployable_cash, buyer_closing_cost_percent
             ),
         )
+    if clean_base.loan_type is LoanType.VA:
+        return max_va_price(
+            budget,
+            lambda price: _coupled_monthly_total(price, clean_base, deployable_cash, buyer_closing_cost_percent),
+        )
     loan_rate = loan_payment_factor_unchecked(clean_base)
     net_budget = budget - clean_base.hoa_monthly
     if net_budget < 0.0:
@@ -359,6 +371,8 @@ def _compute_sale_down_payment_percent(
 ) -> int | float | None:
     if mortgage.home_price <= 0:
         return None
+    if assumptions.loan_type is LoanType.VA:
+        return calculate_down_payment_percent(assumptions, mortgage.home_price)
     if (
         down_payment_source is DownPaymentSource.CUSTOM
         and assumptions.down_payment_unit is DownPaymentUnit.PERCENT
@@ -405,6 +419,12 @@ def _compute_cash_limited_max_price(
 
     dp_pct = assumptions.down_payment
     buy_pct = waterfall.clean.buyer_closing_cost_percent
+    if mortgage.va and mortgage.va.mode is VaFeeMode.UPFRONT:
+        return max_va_price(
+            waterfall.deployable_cash,
+            lambda price: va_fee_for_price(price, assumptions).down_payment_plus_upfront_fee
+            + _buyer_closing_costs(price, buy_pct),
+        )
     total_fraction = (dp_pct + buy_pct) / 100.0
     if total_fraction <= 0.0:
         return None
@@ -434,7 +454,7 @@ class _PaymentComparison:
 def _compute_payment_comparison(
     monthly_payment: int,
     current_monthly_payment: float | None,
-    total_transaction_costs: int,
+    cash_transaction_costs: int,
 ) -> _PaymentComparison:
     if current_monthly_payment is None:
         return _PaymentComparison()
@@ -442,8 +462,8 @@ def _compute_payment_comparison(
     monthly_delta = monthly_payment - current_monthly_int
     monthly_savings = -monthly_delta
     breakeven_months = (
-        math.ceil(total_transaction_costs / monthly_savings)
-        if monthly_savings > 0 and total_transaction_costs > 0
+        math.ceil(cash_transaction_costs / monthly_savings)
+        if monthly_savings > 0 and cash_transaction_costs > 0
         else None
     )
     return _PaymentComparison(
@@ -463,15 +483,21 @@ def _build_home_sale_summary(
         mortgage.home_price, waterfall.clean.buyer_closing_cost_percent
     )
     total_cash_to_close = mortgage.down_payment_amount + buyer_closing_costs
+    cash_transaction_costs = waterfall.selling_costs + buyer_closing_costs
+    total_transaction_costs = cash_transaction_costs
+    if mortgage.va:
+        total_transaction_costs += round(mortgage.va.amount)
+        if mortgage.va.mode is VaFeeMode.UPFRONT:
+            total_cash_to_close = round(mortgage.va.down_payment_plus_upfront_fee) + buyer_closing_costs
+            cash_transaction_costs = total_transaction_costs
     ending_cash = (
         waterfall.net_sale_proceeds + waterfall.additional_cash - total_cash_to_close
     )
     cash_left_after_closing = max(0, ending_cash)
-    total_transaction_costs = waterfall.selling_costs + buyer_closing_costs
     comparison = _compute_payment_comparison(
         mortgage.monthly_payment,
         waterfall.clean.current_monthly_payment,
-        total_transaction_costs,
+        cash_transaction_costs,
     )
     down_payment_percent = _compute_sale_down_payment_percent(
         mortgage, assumptions, waterfall.clean.down_payment_source

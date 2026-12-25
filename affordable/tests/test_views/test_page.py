@@ -217,6 +217,24 @@ class TestPageRendering(unittest.TestCase):
         self.assertEqual(self.dom.by_id["downPayment"].attrs["data-fha-percent"], "3.5")
         self.assertIn("hidden", self.dom.by_id["fhaSummary"].classes)
 
+    def test_va_fee_controls_and_exemption_guidance(self) -> None:
+        fields = self.dom.by_id["vaFields"]
+        self.assertIn("hidden", fields.classes)
+        self.assertIn("disabled", fields.attrs)
+        self.assertIn("hidden", self.dom.by_id["vaSummary"].classes)
+        for element_id, label, checked in (
+            ("vaFirstUse", "First use", True),
+            ("vaExempt", "Fee exempt", False),
+            ("vaFinanceFee", "Finance fee", True),
+        ):
+            checkbox = self.dom.by_id[element_id]
+            self.assertEqual(checkbox.attrs["type"], "checkbox")
+            self.assertEqual("checked" in checkbox.attrs, checked)
+            self.assertIn(label, fields.full_text)
+        hint = self.dom.by_id["vaFeeHint"]
+        self.assertEqual(self.dom.by_id["vaExempt"].attrs["aria-describedby"], "vaFeeHint")
+        self.assertIn("VA disability compensation", hint.full_text)
+
     def test_pmi_notice_amortization_and_document_order_invariants(self) -> None:
         self.assertEqual(self.dom.find_all(tag="dialog"), [])
         self.assertNotIn("showModal", self.page)

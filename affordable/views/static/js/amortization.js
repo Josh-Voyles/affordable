@@ -5,6 +5,7 @@ import {
   formatCurrencyWithCents,
   formatDuration,
   formatMilestoneMonth,
+  formatSignedCurrency,
   setMetricText,
   setStatusSlot,
 } from "./utils.js";
@@ -185,7 +186,7 @@ export function createAmortizationController({
         formatCurrency(row.principal),
         formatCurrency(row.interest),
         formatCurrency(row.ending_balance),
-        `${formatCurrency(row.equity)} (${row.equity_percent}%)`,
+        `${formatSignedCurrency(row.equity)} (${row.equity_percent}%)`,
       ];
       for (const text of cells) {
         const td = document.createElement("td");

@@ -82,7 +82,7 @@ const formController = createFormController({
   },
   onLoanTypeChanged: () => {
     summaryController.resetPmiDismissed();
-    clearAll({ statusMessage: "Loan type changed. Select Calculate to update." });
+    clearAll({ statusMessage: "Loan options changed. Select Calculate to update." });
   },
   onSubmit: async () => {
     await submitCalculation();
@@ -191,9 +191,12 @@ async function applyVaLoanAndRecalculate() {
   summaryController.resetPmiDismissed();
   isShowingInitialDefault = false;
 
+  const { va_fee_mode, va_use } = formController.buildFormPayload();
   const basePayload = {
     ...(lastCalculatedPayload || INITIAL_PAYLOAD),
     loan_type: "va",
+    va_fee_mode,
+    va_use,
     pmi: "0",
   };
   const activeExtra =

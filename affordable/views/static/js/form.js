@@ -52,6 +52,12 @@ export function createFormController({
   const homePriceInput = document.getElementById("homePrice");
   const loanTypeSwitch = document.getElementById("loanTypeSwitch");
   const loanTypeRadios = Array.from(loanTypeSwitch.querySelectorAll('[role="radio"]'));
+  const vaFields = document.getElementById("vaFields");
+  const vaFirstUse = document.getElementById("vaFirstUse");
+  const vaExempt = document.getElementById("vaExempt");
+  const vaFinanceFee = document.getElementById("vaFinanceFee");
+  const vaPaymentNote = document.getElementById("vaPaymentNote");
+  const vaClosingHint = document.getElementById("vaClosingHint");
   const loanTermSwitch = document.getElementById("loanTermSwitch");
   const loanTermRadios = Array.from(loanTermSwitch.querySelectorAll('[role="radio"]'));
   const downPaymentInput = document.getElementById("downPayment");
@@ -297,10 +303,30 @@ export function createFormController({
     }
   }
 
+  function vaFeeMode() {
+    if (vaExempt.checked) return "exempt";
+    return vaFinanceFee.checked ? "financed" : "upfront";
+  }
+
+  function updateVaOptions() {
+    vaFirstUse.disabled = vaExempt.checked;
+    vaFinanceFee.disabled = vaExempt.checked;
+    vaPaymentNote.textContent = vaFeeMode() === "upfront" ? "Fee due at closing." : "";
+  }
+
   function applyLoanTypeUi(loanType) {
     activeLoanType = loanType;
     const isFha = loanType === "fha";
     const disablePmi = loanType !== "conventional";
+    vaFields.disabled = loanType !== "va";
+    vaFields.classList.toggle("hidden", vaFields.disabled);
+    vaClosingHint.classList.toggle("hidden", vaFields.disabled);
+    if (vaFields.disabled) {
+      buyerClosingCostPercentInput.removeAttribute("aria-describedby");
+    } else {
+      buyerClosingCostPercentInput.setAttribute("aria-describedby", vaClosingHint.id);
+    }
+    updateVaOptions();
     loanTypeRadios.forEach((radio) => {
       const selected = radio.dataset.loanType === activeLoanType;
       radio.classList.toggle("active", selected);
@@ -399,6 +425,10 @@ export function createFormController({
     }
     basePayload.loan_type = activeLoanType;
     basePayload.loan_term = activeLoanTerm;
+    if (activeLoanType === "va") {
+      basePayload.va_use = vaFirstUse.checked ? "first" : "subsequent";
+      basePayload.va_fee_mode = vaFeeMode();
+    }
     if (isSellingHome) {
       basePayload.home_sale = {
         sale_price: salePriceInput.value,
@@ -484,6 +514,12 @@ export function createFormController({
 
     loanTermSelect.addEventListener("change", () => {
       applyLoanTermUi(loanTermSelect.value);
+    });
+
+    vaFields.addEventListener("change", () => {
+      updateVaOptions();
+      showError("");
+      onLoanTypeChanged();
     });
 
     formTextInputs.forEach((input) => {

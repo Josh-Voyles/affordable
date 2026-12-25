@@ -849,6 +849,23 @@ class TestMortgagePercentAndPolicy(unittest.TestCase):
         self.assertTrue(LoanType.CONVENTIONAL.allows_pmi)
         self.assertFalse(LoanType.VA.allows_pmi)
 
+    def test_va_purchase_fee_uses_the_base_loan_and_exact_down_payment(self) -> None:
+        for down, principal in (
+            (0, 204_300),
+            (9_999, 194_086),
+            (10_000, 192_850),
+            (19_999, 182_701),
+            (20_000, 182_250),
+            (200_000, 0),
+        ):
+            with self.subTest(down=down):
+                assumptions = LoanAssumptions(down, 0, 30, loan_type=LoanType.VA)
+                result = calculate_monthly_payment(200_000, assumptions)
+                self.assertEqual(result.total_loan_principal, principal)
+                self.assertEqual(result.down_payment_amount, down)
+                self.assertEqual(result.total_loan_cost, principal)
+                self.assertEqual(calculate_max_home_price(result.exact_monthly.total, assumptions), 200_000)
+
     def test_va_loan_ignores_pmi_across_payment_and_affordability_modes(self) -> None:
         scenarios = [
             (
@@ -917,13 +934,13 @@ class TestMortgagePercentAndPolicy(unittest.TestCase):
                 conv_payment = calculate_monthly_payment(price, conventional_zero_pmi)
                 self.assertEqual(va_payment.exact_monthly.pmi, 0.0)
                 self.assertEqual(va_payment.monthly_breakdown.pmi, 0)
-                self.assertEqual(va_payment, conv_payment)
+                self.assertGreater(va_payment.monthly_payment, conv_payment.monthly_payment)
 
                 va_afford = calculate_affordability(budget, va_assumptions)
                 conv_afford = calculate_affordability(budget, conventional_zero_pmi)
                 self.assertEqual(va_afford.exact_monthly.pmi, 0.0)
                 self.assertEqual(va_afford.monthly_breakdown.pmi, 0)
-                self.assertEqual(va_afford, conv_afford)
+                self.assertLess(va_afford.home_price, conv_afford.home_price)
 
                 round_trip = calculate_monthly_payment(va_afford.home_price, va_assumptions)
                 self.assertEqual(round_trip.monthly_breakdown, va_afford.monthly_breakdown)

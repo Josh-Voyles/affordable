@@ -330,7 +330,8 @@ def _build_amortization_context(
         raise ValueError("loan_term is outside the supported amortization range")
 
     home_price_float = float(result.home_price)
-    principal_amount = result.total_loan_principal if result.fha else loan_amount(home_price_float, clean)
+    upfront = result.fha or result.va
+    principal_amount = upfront.principal if upfront else loan_amount(home_price_float, clean)
     if principal_amount <= 0.0:
         return None
 

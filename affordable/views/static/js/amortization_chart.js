@@ -2,6 +2,7 @@ import {
   formatCompactCurrency,
   formatCurrency,
   formatDuration,
+  formatSignedCurrency,
   triggerCalmSettle,
 } from "./utils.js";
 
@@ -43,15 +44,16 @@ export function computeNiceMax(rawMax) {
 export function buildChartSeries(state) {
   const amort = state.amortization;
   const accel = amort.accelerated;
+  const upfront = state.fha ?? state.va;
   const points = [
     {
       year: 0,
       balance: Number(state.total_principal),
       cumPrincipal: 0,
       cumInterest: 0,
-      equity: state.fha?.initial_equity ?? Number(state.down_payment_amount),
+      equity: upfront?.initial_equity ?? Number(state.down_payment_amount),
       equityPct:
-        state.fha?.initial_equity_percent ?? (state.home_price > 0
+        upfront?.initial_equity_percent ?? (state.home_price > 0
           ? Number(((state.down_payment_amount / state.home_price) * 100).toFixed(1))
           : 0),
       accelBalance: accel ? Number(state.total_principal) : null,
@@ -158,7 +160,7 @@ export function createAmortizationChart({ theme }) {
 
     readoutYearVal.textContent = `${pt.year} of ${points.length - 1}`;
     readoutBalanceVal.textContent = formatCurrency(pt.balance);
-    readoutEquityVal.textContent = `${formatCurrency(pt.equity)} (${pt.equityPct}%)`;
+    readoutEquityVal.textContent = `${formatSignedCurrency(pt.equity)} (${pt.equityPct}%)`;
     readoutInterestVal.textContent = formatCurrency(pt.cumInterest);
     if (pt.accelBalance !== null) {
       readoutAccelVal.textContent = formatCurrency(pt.accelBalance);
