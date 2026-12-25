@@ -104,22 +104,18 @@ class AffordableWebApp:
     def _handle_calculate(self, method: str, body: bytes) -> HttpResponse:
         if method != "POST":
             return _method_not_allowed()
-        raw, error_response = self._parse_json_object(body)
-        if error_response is not None or raw is None:
-            return error_response or _json_response(
-                HTTPStatus.BAD_REQUEST, {"error": "Request body must be a JSON object."}
-            )
+        raw = self._parse_json_object(body)
+        if isinstance(raw, HttpResponse):
+            return raw
         try:
             payload = calculate_payload(raw, self.defaults).to_dict()
         except ValidationError as exc:
             return _json_response(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         return _json_response(HTTPStatus.OK, payload)
 
-    def _parse_json_object(
-        self, body: bytes
-    ) -> tuple[dict[str, object] | None, HttpResponse | None]:
+    def _parse_json_object(self, body: bytes) -> dict[str, object] | HttpResponse:
         if len(body) > MAX_REQUEST_BODY_BYTES:
-            return None, _json_response(
+            return _json_response(
                 HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                 {"error": "Request body is too large."},
             )
@@ -129,16 +125,16 @@ class AffordableWebApp:
                 json.loads(text, parse_constant=reject_json_constant) if text else {}
             )
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
-            return None, _json_response(
+            return _json_response(
                 HTTPStatus.BAD_REQUEST,
                 {"error": "Request body must be valid JSON."},
             )
         if not isinstance(raw, dict):
-            return None, _json_response(
+            return _json_response(
                 HTTPStatus.BAD_REQUEST,
                 {"error": "Request body must be a JSON object."},
             )
-        return raw, None
+        return raw
 
     def render_page(self) -> str:
         return render_page(guide_path=self.guide_path, defaults=self.defaults)
@@ -156,28 +152,28 @@ class AffordableRequestHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         self._dispatch("POST")
 
-    def _read_request_body(self) -> tuple[bytes | None, HttpResponse | None]:
+    def _read_request_body(self) -> bytes | HttpResponse:
         raw_length = self.headers.get("Content-Length", "0")
         try:
             content_length = int(raw_length)
         except ValueError:
-            return None, _json_response(
+            return _json_response(
                 HTTPStatus.BAD_REQUEST,
                 {"error": "Invalid Content-Length header."},
             )
         if content_length < 0:
-            return None, _json_response(
+            return _json_response(
                 HTTPStatus.BAD_REQUEST,
                 {"error": "Invalid Content-Length header."},
             )
         if content_length > MAX_REQUEST_BODY_BYTES:
-            return None, _json_response(
+            return _json_response(
                 HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                 {"error": "Request body is too large."},
             )
         if content_length == 0:
-            return b"", None
-        return self.rfile.read(content_length), None
+            return b""
+        return self.rfile.read(content_length)
 
     def _write_response(
         self, response: HttpResponse, *, include_body: bool = True
@@ -194,12 +190,9 @@ class AffordableRequestHandler(BaseHTTPRequestHandler):
             self.wfile.write(response.body)
 
     def _dispatch(self, method: str, *, include_body: bool = True) -> None:
-        body, error_response = self._read_request_body()
-        if error_response is not None or body is None:
-            response = error_response or _json_response(
-                HTTPStatus.BAD_REQUEST,
-                {"error": "Invalid Content-Length header."},
-            )
+        body = self._read_request_body()
+        if isinstance(body, HttpResponse):
+            response = body
         else:
             response = self.web_app.handle_request(method, self.path, body)
         self._write_response(response, include_body=include_body)

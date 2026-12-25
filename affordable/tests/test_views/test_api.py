@@ -479,6 +479,8 @@ class TestCalculationApi(_ApiTestCase):
         with self.assertRaises(ValidationError):
             calculate_payload({"down_payment_unit": True})
 
+
+class TestLoanTypeApi(_ApiTestCase):
     def test_va_loan_suppresses_pmi_and_warning_across_modes_and_units(self) -> None:
         cases = [
             {
@@ -553,7 +555,12 @@ class TestCalculationApi(_ApiTestCase):
         )
 
     def test_va_funding_fee_modes_and_purchase_rates(self) -> None:
-        loan = {"mode": "payment", "loan_type": "va", "home_price": 200_000, "down_payment_unit": "percent"}
+        loan = {
+            "mode": "payment",
+            "loan_type": "va",
+            "home_price": 200_000,
+            "down_payment_unit": "percent",
+        }
         for use, down, rate, amount in (
             ("first", 0, 2.15, 4_300),
             ("subsequent", 0, 3.3, 6_600),
@@ -565,7 +572,9 @@ class TestCalculationApi(_ApiTestCase):
             ("subsequent", 10, 1.25, 2_250),
         ):
             with self.subTest(use=use, down=down):
-                status, state = self._post_json("/api/calculate", {**loan, "va_use": use, "down_payment": down})
+                status, state = self._post_json(
+                    "/api/calculate", {**loan, "va_use": use, "down_payment": down}
+                )
                 self.assertEqual(status, HTTPStatus.OK)
                 self.assertEqual(state["va"]["mode"], "financed")
                 self.assertEqual(state["va"]["rate_percent"], rate)
@@ -585,13 +594,20 @@ class TestCalculationApi(_ApiTestCase):
         self.assertEqual(upfront.amortization, exempt.amortization)
 
     def test_va_options_validate_only_for_va_and_skip_cash_purchases(self) -> None:
-        for bad in ({"va_fee_mode": "waived"}, {"va_fee_mode": True}, {"va_use": "repeat"}, {"va_use": []}):
+        for bad in (
+            {"va_fee_mode": "waived"},
+            {"va_fee_mode": True},
+            {"va_use": "repeat"},
+            {"va_use": []},
+        ):
             status, _ = self._post_json("/api/calculate", {"loan_type": "va", **bad})
             self.assertEqual(status, HTTPStatus.BAD_REQUEST)
             for loan_type in ("conventional", "fha"):
                 self.assertNotIn("va", calculate_payload({"loan_type": loan_type, **bad}).to_dict())
         for price in (0, 200_000):
-            cash = calculate_payload({"mode": "payment", "loan_type": "va", "home_price": price, "down_payment": 200_000})
+            cash = calculate_payload({
+                "mode": "payment", "loan_type": "va", "home_price": price, "down_payment": 200_000,
+            })
             self.assertIsNone(cash.to_dict()["va"])
             self.assertIsNone(cash.amortization)
 
@@ -637,7 +653,9 @@ class TestCalculationApi(_ApiTestCase):
             self.assertEqual(state["monthly_breakdown"]["pmi"], 0)
             self.assertEqual(state["monthly_breakdown"]["fha_mip"], 187)
             costs = state["monthly_breakdown"]
-            self.assertEqual(sum(v for k, v in costs.items() if k != "total"), state["monthly_payment"])
+            self.assertEqual(
+                sum(v for k, v in costs.items() if k != "total"), state["monthly_payment"]
+            )
             self.assertEqual(sum(state["monthly_breakdown_shares"].values()), 100)
             self.assertGreater(state["monthly_breakdown_shares"]["fha_mip"], 0)
             amort = state["amortization"]
@@ -645,11 +663,14 @@ class TestCalculationApi(_ApiTestCase):
             self.assertIsNone(amort["accelerated"]["pmi_dropoff"])
             self.assertEqual(amort["accelerated"]["total_fha_mip"], 186.95)
             self.assertEqual(amort["accelerated"]["payoff_months"], 1)
-            self.assertEqual(amort["accelerated"]["total_monthly_outflow"], state["monthly_payment"] + 500000)
+            self.assertEqual(
+                amort["accelerated"]["total_monthly_outflow"], state["monthly_payment"] + 500000
+            )
 
     def test_fha_sale_proceeds_override_drafts_and_keep_upfront_mip_out_of_cash(self) -> None:
         data = {
-            "mode": "payment", "loan_type": "fha", "down_payment_unit": "percent", "down_payment": "1",
+            "mode": "payment", "loan_type": "fha",
+            "down_payment_unit": "percent", "down_payment": "1",
             "home_sale": {"sale_price": 27625, "selling_cost_percent": 0},
         }
         status, state = self._post_json("/api/calculate", data)

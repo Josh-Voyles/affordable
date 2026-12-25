@@ -29,6 +29,14 @@
   await wait(500);
   await expectPayment("$0");
   field("paymentModeTab").click();
+  const selling = field("sellingHomeSwitch");
+  selling.click();
+  enter("salePrice", "450000");
+  selling.click();
+  if (!field("salePrice").disabled) throw new Error("Hidden sale inputs must be disabled");
+  selling.click();
+  if (field("salePrice").value !== "450000") throw new Error("Lost the sale price draft");
+  selling.click();
   enterPrincipalOnly("360000");
   await wait(500);
   await expectPayment("$0/mo");
@@ -39,8 +47,13 @@
   field("loanTerm15Btn").click();
   await expectPayment("$3,000/mo");
 
+  field("scheduleDetails").open = true;
   enter("homePrice", "720000");
   field("resetButton").click();
+  if (field("scheduleDetails").open) throw new Error("Reset left the schedule open");
+  selling.click();
+  if (field("salePrice").value) throw new Error("Reset kept a hidden sale price draft");
+  selling.click();
   enterPrincipalOnly("450000");
   await wait(500);
   await expectPayment("$0/mo");

@@ -23,22 +23,15 @@ export function createFormController({
   const errorBannerText = document.getElementById("errorBannerText");
   const sellingHomeSwitch = document.getElementById("sellingHomeSwitch");
   const homeSalePanel = document.getElementById("homeSalePanel");
-  const salePriceInput = document.getElementById("salePrice");
-  const mortgagePayoffInput = document.getElementById("mortgagePayoff");
-  const currentMonthlyPaymentInput = document.getElementById("currentMonthlyPayment");
-  const sellingCostPercentInput = document.getElementById("sellingCostPercent");
-  const buyerClosingCostPercentInput = document.getElementById("buyerClosingCostPercent");
-  const cashReserveInput = document.getElementById("cashReserve");
-  const additionalCashInput = document.getElementById("additionalCash");
-  const homeSaleInputs = [
-    salePriceInput,
-    mortgagePayoffInput,
-    currentMonthlyPaymentInput,
-    sellingCostPercentInput,
-    buyerClosingCostPercentInput,
-    cashReserveInput,
-    additionalCashInput,
-  ];
+  const homeSaleInputs = {
+    sale_price: document.getElementById("salePrice"),
+    mortgage_payoff: document.getElementById("mortgagePayoff"),
+    current_monthly_payment: document.getElementById("currentMonthlyPayment"),
+    selling_cost_percent: document.getElementById("sellingCostPercent"),
+    buyer_closing_cost_percent: document.getElementById("buyerClosingCostPercent"),
+    cash_reserve: document.getElementById("cashReserve"),
+    additional_cash: document.getElementById("additionalCash"),
+  };
   const downPaymentLabel = document.getElementById("downPaymentLabel");
   const downPaymentControl = document.getElementById("downPaymentControl");
   const useProceedsToggleWrap = document.getElementById("useProceedsToggleWrap");
@@ -89,15 +82,6 @@ export function createFormController({
   let isSellingHome = false;
   let useSaleProceeds = true;
   const downPaymentDrafts = { dollars: "", percent: "" };
-  const homeSaleDrafts = {
-    salePrice: "",
-    mortgagePayoff: "",
-    currentMonthlyPayment: "",
-    sellingCostPercent: "",
-    buyerClosingCostPercent: "",
-    cashReserve: "",
-    additionalCash: "",
-  };
   let conventionalPmiDraft = "";
 
   function getActiveMode() {
@@ -209,50 +193,31 @@ export function createFormController({
 
   function applySellingHomeUi(enabled) {
     isSellingHome = Boolean(enabled);
+    if (!isSellingHome && homeSalePanel.contains(document.activeElement)) {
+      sellingHomeSwitch.focus();
+    }
     sellingHomeSwitch.classList.toggle("active", isSellingHome);
     sellingHomeSwitch.setAttribute("aria-checked", isSellingHome ? "true" : "false");
     homeSalePanel.classList.toggle("hidden", !isSellingHome);
     if (isSellingHome) {
       homeSalePanel.removeAttribute("aria-hidden");
-      homeSalePanel.inert = false;
-      homeSaleInputs.forEach((input) => {
-        input.disabled = false;
-      });
     } else {
       homeSalePanel.setAttribute("aria-hidden", "true");
-      homeSalePanel.inert = true;
-      homeSaleInputs.forEach((input) => {
-        input.disabled = true;
-      });
+    }
+    homeSalePanel.inert = !isSellingHome;
+    for (const input of Object.values(homeSaleInputs)) {
+      input.disabled = !isSellingHome;
     }
     applyDownPaymentSourceUi();
   }
 
-  function toggleSellingHome(nextEnabled) {
-    const target = Boolean(nextEnabled);
-    if (target === isSellingHome) {
-      return;
-    }
-    if (!target) {
-      homeSaleInputs.forEach((input) => {
-        homeSaleDrafts[input.id] = input.value;
-        input.value = "";
-        input.dataset.lastValid = "";
-      });
-      applySellingHomeUi(false);
-    } else {
-      applySellingHomeUi(true);
-      homeSaleInputs.forEach((input) => {
-        const restored = homeSaleDrafts[input.id] || "";
-        input.value = restored;
-        input.dataset.lastValid = restored;
-      });
-    }
+  function toggleSellingHome() {
+    applySellingHomeUi(!isSellingHome);
     onChange({
-      statusMessage: target ? "Enter your current home sale details and select Calculate." : undefined,
+      statusMessage: isSellingHome ? "Enter your current home sale details and select Calculate." : undefined,
     });
-    if (target && !salePriceInput.value.trim()) {
-      salePriceInput.focus();
+    if (isSellingHome && !homeSaleInputs.sale_price.value.trim()) {
+      homeSaleInputs.sale_price.focus();
     }
   }
 
@@ -314,9 +279,9 @@ export function createFormController({
     vaFields.classList.toggle("hidden", vaFields.disabled);
     vaClosingHint.classList.toggle("hidden", vaFields.disabled);
     if (vaFields.disabled) {
-      buyerClosingCostPercentInput.removeAttribute("aria-describedby");
+      homeSaleInputs.buyer_closing_cost_percent.removeAttribute("aria-describedby");
     } else {
-      buyerClosingCostPercentInput.setAttribute("aria-describedby", vaClosingHint.id);
+      homeSaleInputs.buyer_closing_cost_percent.setAttribute("aria-describedby", vaClosingHint.id);
     }
     updateVaOptions();
     loanTypeRadios.forEach((radio) => {
@@ -420,16 +385,12 @@ export function createFormController({
       basePayload.va_fee_mode = vaFeeMode();
     }
     if (isSellingHome) {
-      basePayload.home_sale = {
-        sale_price: salePriceInput.value,
-        mortgage_payoff: mortgagePayoffInput.value,
-        current_monthly_payment: currentMonthlyPaymentInput.value,
-        selling_cost_percent: sellingCostPercentInput.value,
-        buyer_closing_cost_percent: buyerClosingCostPercentInput.value,
-        cash_reserve: cashReserveInput.value,
-        additional_cash: additionalCashInput.value,
-        down_payment_source: useSaleProceeds ? "sale_proceeds" : "custom",
-      };
+      const homeSale = {};
+      for (const [key, input] of Object.entries(homeSaleInputs)) {
+        homeSale[key] = input.value;
+      }
+      homeSale.down_payment_source = useSaleProceeds ? "sale_proceeds" : "custom";
+      basePayload.home_sale = homeSale;
     }
     return basePayload;
   }
@@ -439,9 +400,6 @@ export function createFormController({
     form.reset();
     downPaymentDrafts.dollars = "";
     downPaymentDrafts.percent = "";
-    Object.keys(homeSaleDrafts).forEach((key) => {
-      homeSaleDrafts[key] = "";
-    });
     conventionalPmiDraft = "";
     formTextInputs.forEach((input) => {
       input.value = "";
@@ -516,9 +474,7 @@ export function createFormController({
       input.addEventListener("input", () => onChange());
     });
 
-    sellingHomeSwitch.addEventListener("click", () => {
-      toggleSellingHome(!isSellingHome);
-    });
+    sellingHomeSwitch.addEventListener("click", toggleSellingHome);
 
     useSaleProceedsCheckbox.addEventListener("change", () => {
       setUseSaleProceeds(useSaleProceedsCheckbox.checked);

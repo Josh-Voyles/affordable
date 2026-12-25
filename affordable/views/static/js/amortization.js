@@ -143,7 +143,9 @@ export function createAmortizationController({
     extraMonthlyUnit.classList.toggle("field-disabled", !enabled);
   }
 
-  function applyScheduleToggleUi({ hasAmort, hasAccel }) {
+  function refreshSchedule(amort) {
+    const hasAmort = Boolean(amort);
+    const hasAccel = Boolean(amort?.accelerated);
     if (!hasAccel) {
       activeScheduleSeries = "baseline";
     }
@@ -162,6 +164,9 @@ export function createAmortizationController({
       radio.setAttribute("aria-checked", selected ? "true" : "false");
       radio.tabIndex = !radio.disabled && selected ? 0 : -1;
     });
+    if (hasAmort) {
+      renderScheduleTable(amort);
+    }
   }
 
   function renderScheduleTable(amort) {
@@ -220,7 +225,7 @@ export function createAmortizationController({
     showExtraError("");
     pmiDropoffBanner.classList.add("is-neutral");
     pmiDropoffText.textContent = pmiMessage;
-    applyScheduleToggleUi({ hasAmort: false, hasAccel: false });
+    refreshSchedule(null);
     scheduleMeta.textContent = "No schedule rows";
     schedulePeriodHeader.textContent =
       activeScheduleGranularity === "monthly" ? "Month" : "Year";
@@ -301,11 +306,10 @@ export function createAmortizationController({
     }
 
     chart.render(state, { extraOnly, animate });
-    applyScheduleToggleUi({ hasAmort: true, hasAccel });
-    renderScheduleTable(amort);
+    refreshSchedule(amort);
   }
 
-  function clear({ closeSchedule = false } = {}) {
+  function clear() {
     extraMonthlyPrincipalInput.value = "";
     extraMonthlyPrincipalInput.dataset.lastValid = "";
     activeScheduleGranularity = "yearly";
@@ -318,9 +322,6 @@ export function createAmortizationController({
       extraPlaceholder: "0",
       outflowText: "$0/mo",
     });
-    if (closeSchedule) {
-      scheduleDetails.open = false;
-    }
   }
 
   function bindEvents() {
@@ -338,13 +339,7 @@ export function createAmortizationController({
           return;
         }
         activeScheduleGranularity = value;
-        const latestState = getLatestState();
-        const hasAmort = Boolean(latestState && latestState.amortization);
-        const hasAccel = Boolean(hasAmort && latestState.amortization.accelerated);
-        applyScheduleToggleUi({ hasAmort, hasAccel });
-        if (hasAmort) {
-          renderScheduleTable(latestState.amortization);
-        }
+        refreshSchedule(getLatestState()?.amortization);
         if (shouldFocus) {
           const target = scheduleGranularityRadios.find(
             (radio) => radio.dataset.granularity === activeScheduleGranularity
@@ -366,13 +361,7 @@ export function createAmortizationController({
           return;
         }
         activeScheduleSeries = value;
-        const latestState = getLatestState();
-        const hasAmort = Boolean(latestState && latestState.amortization);
-        const hasAccel = Boolean(hasAmort && latestState.amortization.accelerated);
-        applyScheduleToggleUi({ hasAmort, hasAccel });
-        if (hasAmort) {
-          renderScheduleTable(latestState.amortization);
-        }
+        refreshSchedule(getLatestState()?.amortization);
         if (shouldFocus) {
           const target = scheduleSeriesRadios.find(
             (radio) => radio.dataset.series === activeScheduleSeries

@@ -93,7 +93,6 @@ const formController = createFormController({
       summaryMessage: isSellingHome
         ? "Inputs cleared. Enter your Expected Sale Price and select Calculate."
         : "Inputs cleared. Leave any field blank for defaults and select Calculate.",
-      closeSchedule: true,
     });
   },
   onJumpToSummary: () => {
@@ -129,7 +128,7 @@ function renderState(state, options) {
   amortizationController.render(state, options);
 }
 
-function clearAll({ statusMessage, summaryMessage, closeSchedule = false } = {}) {
+function clearAll({ statusMessage, summaryMessage } = {}) {
   cancelPendingCalculation();
   formState = "manual";
   latestState = null;
@@ -138,7 +137,7 @@ function clearAll({ statusMessage, summaryMessage, closeSchedule = false } = {})
     summaryMessage,
   });
   formController.setFormStatus(statusMessage);
-  amortizationController.clear({ closeSchedule });
+  amortizationController.clear();
 }
 
 async function submitCalculation({

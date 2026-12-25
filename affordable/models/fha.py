@@ -25,7 +25,8 @@ def base_loan_amount(price: float, down_payment: float, *, percent: bool) -> int
         down = value * down / 100
     elif not has_minimum_down(price, down_payment):
         raise ValueError(
-            "FHA requires at least 3.5% down. Increase the down payment or available cash, or lower the price."
+            "FHA requires at least 3.5% down. "
+            "Increase the down payment or available cash, or lower the price."
         )
     return max(0, int(value - down))
 

@@ -46,10 +46,15 @@ class TestFhaPurchase(unittest.TestCase):
         self.assertEqual(schedule.total_fha_mip, 40987.80)
         self.assertEqual(schedule.month_one_interest, 1964)
         self.assertEqual(schedule.monthly[0].equity, 7245 + schedule.month_one_principal)
-        self.assertEqual(sum(row.interest for row in schedule.monthly), mortgage.total_loan_interest)
+        self.assertEqual(
+            sum(row.interest for row in schedule.monthly), mortgage.total_loan_interest
+        )
         self.assertEqual(sum(row.principal for row in schedule.accelerated.monthly), 392755)
         self.assertEqual(schedule.accelerated.monthly[-1].ending_balance, 0)
-        self.assertEqual(schedule.accelerated.total_fha_mip, insurance.total_mip(schedule.accelerated.payoff_months))
+        self.assertEqual(
+            schedule.accelerated.total_fha_mip,
+            insurance.total_mip(schedule.accelerated.payoff_months),
+        )
         self.assertLess(schedule.accelerated.total_fha_mip, schedule.total_fha_mip)
 
     def test_rate_and_duration_use_original_base_and_exact_ltv(self) -> None:
@@ -88,7 +93,9 @@ class TestFhaPurchase(unittest.TestCase):
                 result = calculate_affordability(budget, loan)
                 self.assertEqual(result.home_price, 400009)
                 self.assertEqual(result.exact_monthly.total, budget)
-                self.assertGreater(calculate_monthly_breakdown(result.home_price + 1, loan).total, budget)
+                self.assertGreater(
+                    calculate_monthly_breakdown(result.home_price + 1, loan).total, budget
+                )
         near_tier = replace(FHA, down_payment=4.9999)
         self.assertGreater(calculate_monthly_breakdown(400001, near_tier).total,
                            calculate_monthly_breakdown(400009, near_tier).total)
@@ -103,7 +110,9 @@ class TestFhaPurchase(unittest.TestCase):
             loan_payment_factor(FHA)
 
     def test_sale_proceeds_cash_and_payment_limits(self) -> None:
-        sale = HomeSaleAssumptions(100000, mortgage_payoff=64000, cash_reserve=5000, additional_cash=2000)
+        sale = HomeSaleAssumptions(
+            100000, mortgage_payoff=64000, cash_reserve=5000, additional_cash=2000
+        )
         capped = calculate_sell_and_buy_affordability(10000, FHA, sale)
         self.assertEqual(capped.mortgage.home_price, 400000)
         self.assertEqual(capped.home_sale.down_payment_applied, 14000)
@@ -121,7 +130,10 @@ class TestFhaPurchase(unittest.TestCase):
         payment = calculate_sell_and_buy_payment(price, FHA, sale)
         self.assertEqual(result.mortgage.exact_monthly, payment.mortgage.exact_monthly)
         self.assertLessEqual(payment.mortgage.exact_monthly.total, budget)
-        self.assertGreater(calculate_sell_and_buy_payment(price + 1, FHA, sale).mortgage.exact_monthly.total, budget)
+        self.assertGreater(
+            calculate_sell_and_buy_payment(price + 1, FHA, sale).mortgage.exact_monthly.total,
+            budget,
+        )
 
         custom = replace(sale, down_payment_source=DownPaymentSource.CUSTOM)
         short = calculate_sell_and_buy_affordability(4000, FHA, custom)
