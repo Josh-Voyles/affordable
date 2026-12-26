@@ -4,10 +4,50 @@ import {
   formatCurrencyWithCents,
   formatDuration,
   formatHeroValue,
+  formatPmiRate,
   formatSignedCurrency,
   setMetricText,
   setSlotLayerVisible,
 } from "./utils.js";
+
+const PMI_TIER_LABELS = {
+  "15_to_20": "15%\u201320%",
+  "10_to_15": "10%\u201315%",
+  "5_to_10": "5%\u201310%",
+  "3_to_5": "3%\u20135%",
+  below_3: "3%\u20135%",
+};
+
+function getPmiTermYears(state, guidance) {
+  return (
+    state.amortization?.loan_term_years ??
+    (guidance.term_bucket === "up_to_20" ? 15 : 30)
+  );
+}
+
+function formatPmiNoticeText(guidance, termYears, fallbackWarning) {
+  if (!guidance) {
+    return fallbackWarning;
+  }
+  const rate = formatPmiRate(guidance.suggested_rate);
+  const low = formatPmiRate(guidance.range_low);
+  const high = formatPmiRate(guidance.range_high);
+  if (guidance.below_min_down) {
+    return `Conventional loans typically require at least 3% down and PMI below 20%. At 3%\u20135% down (${termYears}-yr), typical PMI is ${rate}% (~740 credit; ${low}%\u2013${high}% for 680\u2013760+).`;
+  }
+  const tierLabel = PMI_TIER_LABELS[guidance.down_payment_tier] || "below 20%";
+  return `PMI is typically required below 20% down. For ${tierLabel} down (${termYears}-yr), typical PMI is ${rate}% (~740 credit; ${low}%\u2013${high}% for 680\u2013760+).`;
+}
+
+function buildModeHandoffLabel(state) {
+  if (state.mode === "affordability" && Number(state.home_price) > 0) {
+    return `Open ${formatCurrency(state.home_price)} in Find Monthly Payment \u2192`;
+  }
+  if (state.mode === "payment" && Number(state.monthly_payment) > 0) {
+    return `Open ${formatHeroValue("payment", state.monthly_payment)} in Find Home Price \u2192`;
+  }
+  return "";
+}
 
 function buildSummaryStatusText(state, dismissed = false) {
   if (dismissed) {
@@ -37,6 +77,13 @@ function buildSummaryStatusText(state, dismissed = false) {
     }
     return "VA loan active. Private Mortgage Insurance does not apply.";
   }
+  if (
+    !state.home_sale &&
+    Number(state.monthly_breakdown?.pmi || 0) > 0 &&
+    state.amortization?.pmi_dropoff?.request_80_month === 0
+  ) {
+    return "Down payment is 20% or more. Conventional PMI is typically not required; clear PMI to remove it.";
+  }
   if (state.monthly_breakdown && Number(state.monthly_breakdown.pmi || 0) > 0) {
     return "Estimated PMI is included in the monthly breakdown. See drop-off milestones below.";
   }
@@ -44,6 +91,30 @@ function buildSummaryStatusText(state, dismissed = false) {
     return "Down payment is 20% or more. Conventional PMI is typically not required.";
   }
   return "Estimate updated for your current loan assumptions.";
+}
+
+function formatCashToCloseSub(cashToClose, homePrice, { compact = false } = {}) {
+  if (Number(homePrice) <= 0 || !cashToClose) {
+    return "No upfront cash estimated";
+  }
+  const fmt = compact ? formatCompactCurrency : formatCurrency;
+  const parts = [];
+  if (Number(cashToClose.down_payment) > 0) {
+    parts.push(`${fmt(cashToClose.down_payment)} down`);
+  }
+  if (Number(cashToClose.buyer_closing_costs) > 0) {
+    const label = compact
+      ? `${fmt(cashToClose.buyer_closing_costs)} (${cashToClose.buyer_closing_cost_percent}%)`
+      : `${fmt(cashToClose.buyer_closing_costs)} closing (${cashToClose.buyer_closing_cost_percent}%)`;
+    parts.push(label);
+  }
+  if (Number(cashToClose.upfront_loan_fee) > 0) {
+    parts.push(`${fmt(cashToClose.upfront_loan_fee)} VA fee`);
+  }
+  if (parts.length === 0) {
+    return "$0 down \u00b7 0% closing costs";
+  }
+  return parts.join(" + ");
 }
 
 function vaFeeSummary(va) {
@@ -64,9 +135,24 @@ function buildSaleAlert(state) {
   if (!hs) {
     return null;
   }
-  const pmiSuffix = state.pmi_warning
-    ? " Conventional PMI also typically applies below 20% down."
-    : "";
+  let pmiSuffix = "";
+  let suggestedPmiRate = null;
+  if (state.pmi_warning) {
+    const guidance = state.pmi_guidance;
+    if (guidance) {
+      const rate = formatPmiRate(guidance.suggested_rate);
+      const low = formatPmiRate(guidance.range_low);
+      const high = formatPmiRate(guidance.range_high);
+      const termYears = getPmiTermYears(state, guidance);
+      const tierLabel = PMI_TIER_LABELS[guidance.down_payment_tier] || "below 20%";
+      pmiSuffix = guidance.below_min_down
+        ? ` Conventional loans also typically require at least 3% down and PMI (~${rate}% at 3%\u20135% down, ${termYears}-yr).`
+        : ` Conventional PMI also typically applies (~${rate}% for ${tierLabel} down, ${termYears}-yr; ${low}%\u2013${high}% for 680\u2013760+).`;
+      suggestedPmiRate = rate;
+    } else {
+      pmiSuffix = " Conventional PMI also typically applies below 20% down.";
+    }
+  }
   const canUseProceeds = hs.down_payment_source === "custom";
   const canUseVa = Boolean(state.pmi_warning);
   const limitNote =
@@ -87,6 +173,7 @@ function buildSaleAlert(state) {
       message: msg,
       canUseProceeds: canUseProceeds && hs.cash_shortfall > 0,
       canUseVa,
+      suggestedPmiRate,
     };
   }
 
@@ -97,6 +184,7 @@ function buildSaleAlert(state) {
       message: `You need ${formatCurrency(hs.cash_shortfall)} more in cash to cover down payment and closing costs.${limitNote}${pmiSuffix}`,
       canUseProceeds,
       canUseVa,
+      suggestedPmiRate,
     };
   }
 
@@ -107,6 +195,7 @@ function buildSaleAlert(state) {
       message: `${formatCurrency(hs.cash_left_after_closing)} remains after closing, ${formatCurrency(hs.reserve_shortfall)} below your ${formatCurrency(hs.cash_reserve_target)} reserve goal.${limitNote}${pmiSuffix}`,
       canUseProceeds,
       canUseVa,
+      suggestedPmiRate,
     };
   }
 
@@ -118,8 +207,9 @@ export function createSummaryController({
   defaultPmiWarning,
   getFallbackFocus,
   onUseVa,
+  onApplyPmi,
   onUseSaleProceeds,
-  onHandoffPrice,
+  onHandoffMode,
 }) {
   const summaryCard = document.getElementById("summaryCard");
   const summaryEmptyState = document.getElementById("summaryEmptyState");
@@ -134,6 +224,9 @@ export function createSummaryController({
   const heroSubRow = document.getElementById("heroSubRow");
   const paymentDeltaBadge = document.getElementById("paymentDeltaBadge");
   const handoffPriceBtn = document.getElementById("handoffPriceBtn");
+  const cashToCloseSummary = document.getElementById("cashToCloseSummary");
+  const cashToCloseTotalEl = document.getElementById("cashToCloseTotal");
+  const cashToCloseSubEl = document.getElementById("cashToCloseSub");
   const homeSaleSummary = document.getElementById("homeSaleSummary");
   const saleNetProceedsEl = document.getElementById("saleNetProceeds");
   const saleNetProceedsSubEl = document.getElementById("saleNetProceedsSub");
@@ -151,6 +244,7 @@ export function createSummaryController({
   const pmiNotice = document.getElementById("pmiNotice");
   const pmiNoticeMessage = document.getElementById("pmiNoticeMessage");
   const pmiNoticeAnnouncer = document.getElementById("pmiNoticeAnnouncer");
+  const pmiNoticeApplyBtn = document.getElementById("pmiNoticeApplyBtn");
   const pmiNoticeUseVaBtn = document.getElementById("pmiNoticeUseVaBtn");
   const pmiNoticeDismissBtn = document.getElementById("pmiNoticeDismissBtn");
   const saleNotice = document.getElementById("saleNotice");
@@ -158,6 +252,7 @@ export function createSummaryController({
   const saleNoticeMessage = document.getElementById("saleNoticeMessage");
   const saleNoticeActions = document.getElementById("saleNoticeActions");
   const saleNoticeUseProceedsBtn = document.getElementById("saleNoticeUseProceedsBtn");
+  const saleNoticeApplyPmiBtn = document.getElementById("saleNoticeApplyPmiBtn");
   const saleNoticeUseVaBtn = document.getElementById("saleNoticeUseVaBtn");
 
   const breakdownParts = [
@@ -196,9 +291,25 @@ export function createSummaryController({
   let pmiNoticeDismissed = false;
   let lastAnnouncedPmi = "";
 
+  function resetApplyPmiButton(btn) {
+    btn.classList.add("hidden");
+    delete btn.dataset.rate;
+  }
+
+  function setApplyPmiButton(btn, rate) {
+    if (rate) {
+      btn.textContent = `Use ${rate}% PMI`;
+      btn.dataset.rate = rate;
+      btn.classList.remove("hidden");
+    } else {
+      resetApplyPmiButton(btn);
+    }
+  }
+
   function setSummaryFooter({
     showNotice = false,
     warningMessage = "",
+    suggestedPmiRate = null,
     saleAlert = null,
     fallbackText = "",
     announce = false,
@@ -225,17 +336,31 @@ export function createSummaryController({
     }
 
     if (showSaleAlert) {
+      const hasSalePmiRate = Boolean(saleAlert.suggestedPmiRate);
+      if (
+        (!hasSalePmiRate && document.activeElement === saleNoticeApplyPmiBtn) ||
+        (!saleAlert.canUseProceeds &&
+          document.activeElement === saleNoticeUseProceedsBtn) ||
+        (!saleAlert.canUseVa && document.activeElement === saleNoticeUseVaBtn)
+      ) {
+        const fallbackFocus = getFallbackFocus();
+        if (fallbackFocus) {
+          fallbackFocus.focus();
+        }
+      }
       const wasHidden = saleNotice.classList.contains("is-hidden-slot");
       saleNotice.classList.toggle("callout-danger", saleAlert.severity === "danger");
       saleNotice.classList.toggle("callout-warn", saleAlert.severity !== "danger");
       saleNoticeTitle.textContent = saleAlert.title;
       saleNoticeMessage.textContent = saleAlert.message;
       saleNoticeUseProceedsBtn.classList.toggle("hidden", !saleAlert.canUseProceeds);
+      setApplyPmiButton(saleNoticeApplyPmiBtn, saleAlert.suggestedPmiRate);
       saleNoticeUseVaBtn.classList.toggle("hidden", !saleAlert.canUseVa);
       saleNoticeActions.classList.toggle(
         "hidden",
-        !saleAlert.canUseProceeds && !saleAlert.canUseVa
+        !saleAlert.canUseProceeds && !hasSalePmiRate && !saleAlert.canUseVa
       );
+      resetApplyPmiButton(pmiNoticeApplyBtn);
       setSlotLayerVisible(summaryEmptyState, false);
       setSlotLayerVisible(pmiNotice, false);
       setSlotLayerVisible(saleNotice, true);
@@ -248,8 +373,17 @@ export function createSummaryController({
     }
 
     setSlotLayerVisible(saleNotice, false);
+    resetApplyPmiButton(saleNoticeApplyPmiBtn);
 
     if (showPmi) {
+      const hasPmiRate = Boolean(suggestedPmiRate);
+      if (!hasPmiRate && document.activeElement === pmiNoticeApplyBtn) {
+        const fallbackFocus = getFallbackFocus();
+        if (fallbackFocus) {
+          fallbackFocus.focus();
+        }
+      }
+      setApplyPmiButton(pmiNoticeApplyBtn, suggestedPmiRate);
       const wasHidden = pmiNotice.classList.contains("is-hidden-slot");
       setSlotLayerVisible(summaryEmptyState, false);
       setSlotLayerVisible(pmiNotice, true);
@@ -261,6 +395,7 @@ export function createSummaryController({
     }
 
     setSlotLayerVisible(pmiNotice, false);
+    resetApplyPmiButton(pmiNoticeApplyBtn);
     pmiNoticeAnnouncer.textContent = "";
     lastAnnouncedPmi = "";
     summaryEmptyState.textContent = fallbackText;
@@ -269,20 +404,35 @@ export function createSummaryController({
 
   function renderHomeSaleSummary(state, animate) {
     const hs = state.home_sale;
-    const showHandoff = state.mode === "affordability" && Number(state.home_price) > 0;
+    const handoffLabel = buildModeHandoffLabel(state);
+    const showHandoff = Boolean(handoffLabel);
     if (showHandoff) {
-      handoffPriceBtn.textContent = `Test ${formatCurrency(state.home_price)} in Monthly Payment \u2192`;
+      handoffPriceBtn.textContent = handoffLabel;
       handoffPriceBtn.classList.remove("hidden");
     } else {
+      if (document.activeElement === handoffPriceBtn) {
+        const fallbackFocus = getFallbackFocus();
+        if (fallbackFocus) {
+          fallbackFocus.focus();
+        }
+      }
       handoffPriceBtn.classList.add("hidden");
     }
 
     if (!hs) {
       paymentDeltaBadge.classList.add("hidden");
       homeSaleSummary.classList.add("hidden");
+      cashToCloseSummary.classList.remove("hidden");
+      const ctc = state.cash_to_close || { total: 0 };
+      setMetricText(cashToCloseTotalEl, formatCurrency(ctc.total), animate);
+      cashToCloseSubEl.textContent = formatCashToCloseSub(ctc, state.home_price, {
+        compact: false,
+      });
       heroSubRow.classList.toggle("hidden", !showHandoff);
       return;
     }
+
+    cashToCloseSummary.classList.add("hidden");
 
     const showDelta =
       hs.monthly_payment_delta !== null && hs.current_monthly_payment !== null;
@@ -315,12 +465,17 @@ export function createSummaryController({
     }
     saleNetProceedsSubEl.textContent = proceedsSub;
 
+    const ctc = state.cash_to_close || {
+      down_payment: hs.down_payment_applied,
+      buyer_closing_cost_percent: hs.buyer_closing_cost_percent,
+      buyer_closing_costs: hs.buyer_closing_costs,
+      upfront_loan_fee: 0,
+      total: hs.total_cash_to_close,
+    };
     setMetricText(saleCashToCloseEl, formatCurrency(hs.total_cash_to_close), animate);
-    saleCashToCloseSubEl.textContent =
-      `${formatCompactCurrency(hs.down_payment_applied)} down + ${formatCompactCurrency(hs.buyer_closing_costs)} (${hs.buyer_closing_cost_percent}%)`;
-    if (state.va?.mode === "upfront") {
-      saleCashToCloseSubEl.textContent += ` + ${formatCurrencyWithCents(state.va.amount)} VA fee`;
-    }
+    saleCashToCloseSubEl.textContent = formatCashToCloseSub(ctc, state.home_price, {
+      compact: true,
+    });
 
     saleCashOutcomeEl.classList.remove("metric-positive", "metric-danger", "metric-warn");
     if (hs.cash_shortfall > 0) {
@@ -516,9 +671,12 @@ export function createSummaryController({
         announce: !extraOnly,
       });
     } else if (state.pmi_warning) {
+      const guidance = state.pmi_guidance || null;
+      const termYears = guidance ? getPmiTermYears(state, guidance) : 30;
       setSummaryFooter({
         showNotice: !pmiNoticeDismissed,
-        warningMessage: state.pmi_warning,
+        warningMessage: formatPmiNoticeText(guidance, termYears, state.pmi_warning),
+        suggestedPmiRate: guidance ? formatPmiRate(guidance.suggested_rate) : null,
         fallbackText: buildSummaryStatusText(state, pmiNoticeDismissed),
         announce: !extraOnly,
       });
@@ -544,6 +702,9 @@ export function createSummaryController({
     heroSubRow.classList.add("hidden");
     paymentDeltaBadge.classList.add("hidden");
     handoffPriceBtn.classList.add("hidden");
+    cashToCloseSummary.classList.remove("hidden");
+    cashToCloseTotalEl.textContent = "$0";
+    cashToCloseSubEl.textContent = "Down payment + buyer closing costs";
     homeSaleSummary.classList.add("hidden");
     fhaSummary.classList.add("hidden");
     vaSummary.classList.add("hidden");
@@ -582,10 +743,20 @@ export function createSummaryController({
   }
 
   function bindEvents() {
+    pmiNoticeApplyBtn.addEventListener("click", () => {
+      if (pmiNoticeApplyBtn.dataset.rate) {
+        onApplyPmi(pmiNoticeApplyBtn.dataset.rate);
+      }
+    });
+    saleNoticeApplyPmiBtn.addEventListener("click", () => {
+      if (saleNoticeApplyPmiBtn.dataset.rate) {
+        onApplyPmi(saleNoticeApplyPmiBtn.dataset.rate);
+      }
+    });
     pmiNoticeUseVaBtn.addEventListener("click", onUseVa);
     saleNoticeUseVaBtn.addEventListener("click", onUseVa);
     saleNoticeUseProceedsBtn.addEventListener("click", onUseSaleProceeds);
-    handoffPriceBtn.addEventListener("click", onHandoffPrice);
+    handoffPriceBtn.addEventListener("click", onHandoffMode);
 
     pmiNoticeDismissBtn.addEventListener("click", () => {
       if (pmiNotice.contains(document.activeElement)) {

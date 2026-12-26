@@ -1000,6 +1000,80 @@ class TestAmortizationAndSellAndBuyApi(_ApiTestCase):
             self.assertEqual(status, HTTPStatus.BAD_REQUEST, msg=str(bad_payload))
             self.assertIn("error", body)
 
+    def test_pmi_guidance_api_tiers_terms_and_extra_isolation(self) -> None:
+        base = {"mode": "payment", "home_price": "400000", "down_payment_unit": "percent"}
+        cases = (
+            ("0", "30", None, ("below_3", "over_20", 0.55, 0.75, 1.4, True)),
+            ("5", "30", None, ("5_to_10", "over_20", 0.41, 0.59, 1.08, False)),
+            ("10", "15", None, ("10_to_15", "up_to_20", 0.22, 0.27, 0.46, False)),
+            ("15", "15", "0.19", ("15_to_20", "up_to_20", 0.17, 0.19, 0.27, False)),
+        )
+        for down, term, pmi, exp in cases:
+            with self.subTest(down=down, term=term, pmi=pmi):
+                req: dict[str, object] = {**base, "down_payment": down, "loan_term": term}
+                if pmi is not None:
+                    req["pmi"] = pmi
+                status, state = self._post_json("/api/calculate", req)
+                self.assertEqual(status, HTTPStatus.OK)
+                self.assertEqual(
+                    state["pmi_guidance"],
+                    {
+                        "down_payment_tier": exp[0],
+                        "term_bucket": exp[1],
+                        "range_low": exp[2],
+                        "suggested_rate": exp[3],
+                        "range_high": exp[4],
+                        "below_min_down": exp[5],
+                    },
+                )
+                self.assertEqual(
+                    state["pmi_warning"], None if pmi is not None else PMI_WARNING_MESSAGE
+                )
+
+        extra_req: dict[str, object] = {**base, "down_payment": "10", "loan_term": "30"}
+        _, without_extra = self._post_json("/api/calculate", extra_req)
+        _, with_extra = self._post_json(
+            "/api/calculate", {**extra_req, "extra_monthly_principal": "300"}
+        )
+        self.assertEqual(with_extra["pmi_guidance"], without_extra["pmi_guidance"])
+
+    def test_pmi_guidance_api_exclusions_and_sell_and_buy(self) -> None:
+        base = {"mode": "payment", "home_price": "400000", "down_payment_unit": "percent"}
+        for none_payload in (
+            {**base, "down_payment": "20"},
+            {**base, "down_payment": "5", "loan_type": "va"},
+            {"mode": "payment", "home_price": "400000", "loan_type": "fha"},
+            {"mode": "payment", "home_price": "300000", "down_payment": "300000"},
+            {"mode": "payment", "home_price": "0", "down_payment": "0"},
+        ):
+            with self.subTest(none_payload=none_payload):
+                status, state = self._post_json("/api/calculate", none_payload)
+                self.assertEqual(status, HTTPStatus.OK)
+                self.assertIsNone(state["pmi_guidance"])
+
+        sale_base = {"mode": "payment", "home_price": "100000", "pmi": "0"}
+        sale_zero_costs = {"selling_cost_percent": "0", "buyer_closing_cost_percent": "0"}
+        _, sale_196 = self._post_json(
+            "/api/calculate",
+            {**sale_base, "home_sale": {**sale_zero_costs, "sale_price": "19600"}},
+        )
+        self.assertEqual(
+            sale_196["pmi_guidance"],
+            {
+                "down_payment_tier": "15_to_20",
+                "term_bucket": "over_20",
+                "suggested_rate": 0.20,
+                "range_low": 0.19,
+                "range_high": 0.32,
+                "below_min_down": False,
+            },
+        )
+        _, sale_24 = self._post_json(
+            "/api/calculate",
+            {**sale_base, "home_sale": {**sale_zero_costs, "sale_price": "24000"}},
+        )
+        self.assertIsNone(sale_24["pmi_guidance"])
+
 
 if __name__ == "__main__":
     unittest.main()

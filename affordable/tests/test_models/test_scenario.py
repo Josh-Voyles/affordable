@@ -9,6 +9,7 @@ from models.mortgage import (
     LoanAssumptions,
     LoanType,
 )
+from models.pmi import PmiDownPaymentTier, PmiTermBucket, estimate_pmi_guidance
 from models.scenario import evaluate_scenario
 from models.sell_and_buy import DownPaymentSource, HomeSaleAssumptions
 
@@ -78,7 +79,6 @@ class TestMortgageScenario(unittest.TestCase):
             home_sale=HomeSaleAssumptions(
                 sale_price=19_600.0,
                 selling_cost_percent=0.0,
-                buyer_closing_cost_percent=0.0,
             ),
         )
         self.assertEqual(sell_196.down_payment_percent, 19.6)
@@ -97,6 +97,7 @@ class TestMortgageScenario(unittest.TestCase):
             pmi=0.85,
             down_payment_unit=DownPaymentUnit.PERCENT,
             loan_type=LoanType.VA,
+            buyer_closing_cost_percent=3.0,
         )
         scenario = evaluate_scenario(
             CalculatorMode.AFFORDABILITY,
@@ -146,6 +147,81 @@ class TestMortgageScenario(unittest.TestCase):
                 base,
                 extra_monthly_principal=-50.0,
             )
+
+    def test_pmi_guidance_eligibility_rounding_and_loan_types(self) -> None:
+        buy_196 = evaluate_scenario(
+            CalculatorMode.PAYMENT,
+            100_000.0,
+            LoanAssumptions(19_600.0, 6.0, 30.0, 0.0, 1.0, 0.5, 0.0),
+        )
+        self.assertIsNone(buy_196.pmi_guidance)
+
+        sell_196 = evaluate_scenario(
+            CalculatorMode.PAYMENT,
+            100_000.0,
+            LoanAssumptions(0.0, 6.0, 30.0, 0.0, 1.0, 0.5, 0.0),
+            home_sale=HomeSaleAssumptions(sale_price=19_600.0, selling_cost_percent=0.0),
+        )
+        self.assertEqual(sell_196.pmi_guidance, estimate_pmi_guidance(19.6, 30.0))
+
+        with_pmi_15 = evaluate_scenario(
+            CalculatorMode.PAYMENT,
+            400_000.0,
+            LoanAssumptions(
+                down_payment=10.0,
+                interest_rate=6.0,
+                loan_term=15.0,
+                pmi=0.27,
+                down_payment_unit=DownPaymentUnit.PERCENT,
+            ),
+        )
+        self.assertFalse(with_pmi_15.pmi_warning_applicable)
+        assert with_pmi_15.pmi_guidance is not None
+        self.assertEqual(
+            with_pmi_15.pmi_guidance.down_payment_tier, PmiDownPaymentTier.FROM_10_TO_15
+        )
+        self.assertEqual(with_pmi_15.pmi_guidance.term_bucket, PmiTermBucket.UP_TO_20_YEARS)
+        self.assertEqual(with_pmi_15.pmi_guidance.suggested_rate, 0.27)
+
+        va_scenario = evaluate_scenario(
+            CalculatorMode.PAYMENT,
+            400_000.0,
+            LoanAssumptions(
+                down_payment=5.0,
+                interest_rate=6.0,
+                loan_term=30.0,
+                down_payment_unit=DownPaymentUnit.PERCENT,
+                loan_type=LoanType.VA,
+            ),
+        )
+        self.assertIsNone(va_scenario.pmi_guidance)
+
+        fha_scenario = evaluate_scenario(
+            CalculatorMode.PAYMENT,
+            400_000.0,
+            LoanAssumptions(
+                down_payment=3.5,
+                interest_rate=6.0,
+                loan_term=30.0,
+                down_payment_unit=DownPaymentUnit.PERCENT,
+                loan_type=LoanType.FHA,
+            ),
+        )
+        self.assertIsNone(fha_scenario.pmi_guidance)
+
+        all_cash = evaluate_scenario(
+            CalculatorMode.PAYMENT,
+            300_000.0,
+            LoanAssumptions(350_000.0, 6.5, 30.0),
+        )
+        self.assertIsNone(all_cash.pmi_guidance)
+
+        zero_price = evaluate_scenario(
+            CalculatorMode.PAYMENT,
+            0.0,
+            LoanAssumptions(0.0, 6.5, 30.0),
+        )
+        self.assertIsNone(zero_price.pmi_guidance)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,11 @@ from typing import NotRequired, TypedDict, TypeVar
 from models.amortization import AmortizationSchedule, AmortizationScheduleDict
 from models.fha import MIN_DOWN_PERCENT, FhaInsurance, FhaInsuranceDict
 from models.mortgage import (
+    DEFAULT_BUYER_CLOSING_COST_PERCENT,
+    AnnualCostUnit,
     CalculatorMode,
+    CashToClose,
+    CashToCloseDict,
     DownPaymentUnit,
     LoanAssumptions,
     LoanType,
@@ -19,9 +23,9 @@ from models.mortgage import (
     RoundedMonthlyBreakdown,
     RoundedMonthlyBreakdownDict,
 )
+from models.pmi import PmiGuidance, PmiGuidanceDict
 from models.scenario import evaluate_scenario
 from models.sell_and_buy import (
-    DEFAULT_BUYER_CLOSING_COST_PERCENT,
     DEFAULT_SELLING_COST_PERCENT,
     DownPaymentSource,
     HomeSaleAssumptions,
@@ -56,9 +60,13 @@ class CalculationPayloadDict(TypedDict):
     down_payment_percent: int | float | None
     down_payment_label: str
     pmi_warning: str | None
+    pmi_guidance: PmiGuidanceDict | None
     down_payment_unit: str
     down_payment_amount: int
     loan_type: str
+    property_tax_unit: str
+    house_insurance_unit: str
+    cash_to_close: CashToCloseDict
     amortization: AmortizationScheduleDict | None
     home_sale: HomeSaleSummaryDict | None
     fha: NotRequired[FhaInsuranceDict | None]
@@ -75,8 +83,10 @@ class FormDefaults:
     loan_term: int = 30
     hoa_monthly: float = 350.0
     property_tax: float = 0.74
+    property_tax_dollars: float = 0.0
     pmi: float = 0.0
     house_insurance: float = 0.74
+    house_insurance_dollars: float = 0.0
     home_price: float = 425000.0
     down_payment_percent: float = 0.0
     selling_cost_percent: float = DEFAULT_SELLING_COST_PERCENT
@@ -97,6 +107,9 @@ class CalculationPayload:
     down_payment_unit: DownPaymentUnit
     down_payment_amount: int
     loan_type: LoanType
+    property_tax_unit: AnnualCostUnit = AnnualCostUnit.PERCENT
+    house_insurance_unit: AnnualCostUnit = AnnualCostUnit.PERCENT
+    cash_to_close: CashToClose = field(default_factory=CashToClose)
     monthly_breakdown_shares: MonthlyBreakdownShares = field(
         default_factory=MonthlyBreakdownShares
     )
@@ -104,6 +117,7 @@ class CalculationPayload:
     home_sale: HomeSaleSummary | None = None
     fha: FhaInsurance | None = None
     va: FundingFee | None = None
+    pmi_guidance: PmiGuidance | None = None
 
     @property
     def down_payment_label(self) -> str:
@@ -131,9 +145,13 @@ class CalculationPayload:
             "down_payment_percent": self.down_payment_percent,
             "down_payment_label": self.down_payment_label,
             "pmi_warning": self.pmi_warning,
+            "pmi_guidance": self.pmi_guidance.to_dict() if self.pmi_guidance else None,
             "down_payment_unit": self.down_payment_unit.value,
             "down_payment_amount": self.down_payment_amount,
             "loan_type": self.loan_type.value,
+            "property_tax_unit": self.property_tax_unit.value,
+            "house_insurance_unit": self.house_insurance_unit.value,
+            "cash_to_close": self.cash_to_close.to_dict(),
             "amortization": self.amortization.to_dict() if self.amortization else None,
             "home_sale": self.home_sale.to_dict() if self.home_sale else None,
         }
@@ -272,11 +290,6 @@ def _parse_home_sale(
             defaults.selling_cost_percent,
             "Selling Costs",
         ),
-        buyer_closing_cost_percent=_parse_number(
-            raw.get("buyer_closing_cost_percent"),
-            defaults.buyer_closing_cost_percent,
-            "Buyer Closing Costs",
-        ),
         additional_cash=_parse_number(
             raw.get("additional_cash"), 0.0, "Additional Cash"
         ),
@@ -315,6 +328,47 @@ def _parse_down_payment(
     return unit, amount
 
 
+@dataclass(frozen=True)
+class _AnnualCostSpec:
+    value_key: str
+    unit_key: str
+    percent_default: float
+    dollars_default: float
+    label: str
+
+
+def _parse_annual_cost(
+    data: Mapping[str, object],
+    spec: _AnnualCostSpec,
+) -> tuple[AnnualCostUnit, float]:
+    unit = _parse_enum(
+        data.get(spec.unit_key),
+        AnnualCostUnit,
+        AnnualCostUnit.PERCENT,
+        f"{spec.label} unit must be 'percent' or 'dollars'.",
+    )
+    default_value = (
+        spec.dollars_default if unit is AnnualCostUnit.DOLLARS else spec.percent_default
+    )
+    return unit, _parse_number(data.get(spec.value_key), default_value, spec.label)
+
+
+def _parse_buyer_closing_cost_percent(
+    data: Mapping[str, object],
+    defaults: FormDefaults,
+) -> float:
+    raw = data.get("buyer_closing_cost_percent")
+    if raw is None:
+        raw_home_sale = data.get("home_sale")
+        if isinstance(raw_home_sale, Mapping):
+            raw = raw_home_sale.get("buyer_closing_cost_percent")
+    return _parse_number(
+        raw,
+        defaults.buyer_closing_cost_percent,
+        "Buyer Closing Costs",
+    )
+
+
 def _parse_assumptions(
     data: Mapping[str, object],
     defaults: FormDefaults,
@@ -329,6 +383,26 @@ def _parse_assumptions(
     )
     down_payment_unit, down_payment = _parse_down_payment(
         data, defaults, loan_type, ignore_down_payment=ignore_down_payment
+    )
+    property_tax_unit, property_tax = _parse_annual_cost(
+        data,
+        _AnnualCostSpec(
+            "property_tax",
+            "property_tax_unit",
+            defaults.property_tax,
+            defaults.property_tax_dollars,
+            "Property Tax",
+        ),
+    )
+    house_insurance_unit, house_insurance = _parse_annual_cost(
+        data,
+        _AnnualCostSpec(
+            "house_insurance",
+            "house_insurance_unit",
+            defaults.house_insurance,
+            defaults.house_insurance_dollars,
+            "Homeowner's Insurance",
+        ),
     )
     pmi = (
         _parse_number(data.get("pmi"), defaults.pmi, "Private Mortgage Insurance")
@@ -345,14 +419,8 @@ def _parse_assumptions(
         hoa_monthly=_parse_number(
             data.get("hoa_monthly"), defaults.hoa_monthly, "Expected HOA"
         ),
-        property_tax=_parse_number(
-            data.get("property_tax"), defaults.property_tax, "Property Tax Rate"
-        ),
-        house_insurance=_parse_number(
-            data.get("house_insurance"),
-            defaults.house_insurance,
-            "Homeowner's Insurance",
-        ),
+        property_tax=property_tax,
+        house_insurance=house_insurance,
         pmi=pmi,
         down_payment_unit=down_payment_unit,
         loan_type=loan_type,
@@ -363,6 +431,9 @@ def _parse_assumptions(
         va_use=_parse_enum(
             va.get("va_use"), VaUse, VaUse.FIRST, "VA loan use must be 'first' or 'subsequent'.",
         ),
+        property_tax_unit=property_tax_unit,
+        house_insurance_unit=house_insurance_unit,
+        buyer_closing_cost_percent=_parse_buyer_closing_cost_percent(data, defaults),
     )
 
 
@@ -435,8 +506,12 @@ def calculate_payload(
         down_payment_unit=scenario.effective_assumptions.down_payment_unit,
         down_payment_amount=mortgage.down_payment_amount,
         loan_type=scenario.effective_assumptions.loan_type,
+        property_tax_unit=scenario.effective_assumptions.property_tax_unit,
+        house_insurance_unit=scenario.effective_assumptions.house_insurance_unit,
+        cash_to_close=scenario.cash_to_close,
         amortization=scenario.amortization,
         home_sale=scenario.home_sale,
         fha=mortgage.fha,
         va=mortgage.va,
+        pmi_guidance=scenario.pmi_guidance,
     )

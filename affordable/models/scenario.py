@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from models.amortization import (
     AmortizationSchedule,
@@ -8,10 +8,12 @@ from models.amortization import (
 )
 from models.mortgage import (
     CalculatorMode,
+    CashToClose,
     LoanAssumptions,
     MonthlyBreakdownShares,
     MortgageResult,
     build_mortgage_result,
+    calculate_cash_to_close,
     calculate_down_payment_percent,
     calculate_max_home_price_unchecked,
     calculate_monthly_breakdown_shares,
@@ -19,6 +21,7 @@ from models.mortgage import (
     normalize_assumptions,
     validate_non_negative,
 )
+from models.pmi import PmiGuidance, estimate_pmi_guidance
 from models.sell_and_buy import (
     HomeSaleAssumptions,
     HomeSaleSummary,
@@ -37,6 +40,23 @@ class MortgageScenario:
     pmi_warning_applicable: bool
     amortization: AmortizationSchedule | None = None
     home_sale: HomeSaleSummary | None = None
+    cash_to_close: CashToClose = field(default_factory=CashToClose)
+    pmi_guidance: PmiGuidance | None = None
+
+
+def _resolve_pmi_guidance(
+    assumptions: LoanAssumptions,
+    down_payment_percent: int | float | None,
+    mortgage: MortgageResult,
+) -> PmiGuidance | None:
+    if (
+        assumptions.loan_type.allows_pmi
+        and mortgage.home_price > 0
+        and mortgage.total_loan_principal > 0
+        and down_payment_percent is not None
+    ):
+        return estimate_pmi_guidance(down_payment_percent, assumptions.loan_term)
+    return None
 
 
 def _evaluate_buy_only(
@@ -103,4 +123,8 @@ def evaluate_scenario(
         pmi_warning_applicable=pmi_warning_applicable,
         amortization=amortization,
         home_sale=home_sale_summary,
+        cash_to_close=calculate_cash_to_close(mortgage, effective_assumptions),
+        pmi_guidance=_resolve_pmi_guidance(
+            effective_assumptions, down_payment_percent, mortgage
+        ),
     )

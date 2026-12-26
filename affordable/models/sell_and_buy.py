@@ -6,6 +6,7 @@ import math
 from typing import TypedDict
 
 from models.mortgage import (
+    DEFAULT_BUYER_CLOSING_COST_PERCENT,
     RECOMMENDED_DOWN_PAYMENT_PERCENT,
     CalculatorMode,
     DownPaymentUnit,
@@ -13,14 +14,18 @@ from models.mortgage import (
     LoanType,
     MortgageResult,
     build_mortgage_result,
+    calculate_buyer_closing_costs,
+    calculate_cash_to_close,
     calculate_down_payment_percent,
     calculate_max_home_price_unchecked,
     calculate_monthly_breakdown_unchecked,
     compact_percent,
+    fixed_monthly_costs,
     loan_amount,
     loan_payment_factor_unchecked,
     max_fha_price,
     max_va_price,
+    non_loan_monthly_rate,
     normalize_assumptions,
     refine_max_whole_dollar,
     va_fee_for_price,
@@ -29,7 +34,18 @@ from models.mortgage import (
 from models.va import VaFeeMode, down_payment_after_fee
 
 DEFAULT_SELLING_COST_PERCENT = 7.0
-DEFAULT_BUYER_CLOSING_COST_PERCENT = 3.0
+
+__all__ = [
+    "DEFAULT_BUYER_CLOSING_COST_PERCENT",
+    "DEFAULT_SELLING_COST_PERCENT",
+    "DownPaymentSource",
+    "HomeSaleAssumptions",
+    "HomeSaleSummary",
+    "HomeSaleSummaryDict",
+    "SellAndBuyResult",
+    "calculate_sell_and_buy_affordability",
+    "calculate_sell_and_buy_payment",
+]
 
 
 class HomeSaleSummaryDict(TypedDict):
@@ -75,7 +91,6 @@ class HomeSaleAssumptions:
     sale_price: float
     mortgage_payoff: float = 0.0
     selling_cost_percent: float = DEFAULT_SELLING_COST_PERCENT
-    buyer_closing_cost_percent: float = DEFAULT_BUYER_CLOSING_COST_PERCENT
     additional_cash: float = 0.0
     cash_reserve: float = 0.0
     current_monthly_payment: float | None = None
@@ -179,11 +194,6 @@ def _validate_home_sale_inputs(home_sale: HomeSaleAssumptions) -> HomeSaleAssump
     )
     if selling_cost_percent > 100.0:
         raise ValueError("Selling Costs percentage must be between 0 and 100.")
-    buyer_closing_cost_percent = validate_non_negative(
-        home_sale.buyer_closing_cost_percent, "buyer_closing_cost_percent"
-    )
-    if buyer_closing_cost_percent >= 100.0:
-        raise ValueError("Buyer Closing Costs percentage must be less than 100.")
     additional_cash = validate_non_negative(
         home_sale.additional_cash, "additional_cash"
     )
@@ -199,7 +209,6 @@ def _validate_home_sale_inputs(home_sale: HomeSaleAssumptions) -> HomeSaleAssump
         sale_price=sale_price,
         mortgage_payoff=mortgage_payoff,
         selling_cost_percent=selling_cost_percent,
-        buyer_closing_cost_percent=buyer_closing_cost_percent,
         additional_cash=additional_cash,
         cash_reserve=cash_reserve,
         current_monthly_payment=current_monthly,
@@ -240,22 +249,14 @@ def _validate_home_sale(home_sale: HomeSaleAssumptions) -> _ValidatedSaleWaterfa
     )
 
 
-def _buyer_closing_costs(home_price: float, buyer_closing_cost_percent: float) -> int:
-    if home_price <= 0.0 or buyer_closing_cost_percent == 0.0:
-        return 0
-    raw = home_price * buyer_closing_cost_percent / 100.0
-    if not math.isfinite(raw):
-        raise ValueError("Inputs produce non-finite buyer closing costs")
-    return round(raw)
-
-
 def _proceeds_assumptions_for_price(
     price: float,
     clean_base: LoanAssumptions,
     deployable_cash: int,
-    buyer_closing_cost_percent: float,
 ) -> LoanAssumptions:
-    buy_costs = _buyer_closing_costs(round(price), buyer_closing_cost_percent)
+    buy_costs = calculate_buyer_closing_costs(
+        round(price), clean_base.buyer_closing_cost_percent
+    )
     available = max(0, deployable_cash - buy_costs)
     down_payment = float(available)
     if clean_base.loan_type is LoanType.VA and clean_base.va_fee_mode is VaFeeMode.UPFRONT:
@@ -271,13 +272,10 @@ def _coupled_monthly_total(
     price: int,
     clean_base: LoanAssumptions,
     deployable_cash: int,
-    buyer_closing_cost_percent: float,
 ) -> float:
     if price <= 0:
         return 0.0
-    effective = _proceeds_assumptions_for_price(
-        price, clean_base, deployable_cash, buyer_closing_cost_percent
-    )
+    effective = _proceeds_assumptions_for_price(price, clean_base, deployable_cash)
     return calculate_monthly_breakdown_unchecked(price, effective).total
 
 
@@ -307,31 +305,26 @@ def _max_home_price_with_sale_proceeds(
     budget: float,
     clean_base: LoanAssumptions,
     deployable_cash: int,
-    buyer_closing_cost_percent: float,
 ) -> int:
     if clean_base.loan_type is LoanType.FHA:
         return max_fha_price(
             budget,
             lambda price: _proceeds_assumptions_for_price(
-                price, clean_base, deployable_cash, buyer_closing_cost_percent
+                price, clean_base, deployable_cash
             ),
         )
     if clean_base.loan_type is LoanType.VA:
         return max_va_price(
             budget,
-            lambda price: _coupled_monthly_total(
-                price, clean_base, deployable_cash, buyer_closing_cost_percent
-            ),
+            lambda price: _coupled_monthly_total(price, clean_base, deployable_cash),
         )
     loan_rate = loan_payment_factor_unchecked(clean_base)
-    net_budget = budget - clean_base.hoa_monthly
+    net_budget = budget - fixed_monthly_costs(clean_base)
     if net_budget < 0.0:
         return 0
 
-    non_loan_rate = (
-        clean_base.property_tax / 1200.0 + clean_base.house_insurance / 1200.0
-    )
-    closing_fraction = buyer_closing_cost_percent / 100.0
+    non_loan_rate = non_loan_monthly_rate(clean_base)
+    closing_fraction = clean_base.buyer_closing_cost_percent / 100.0
 
     if net_budget == 0.0:
         if non_loan_rate > 0.0:
@@ -347,9 +340,7 @@ def _max_home_price_with_sale_proceeds(
 
     return refine_max_whole_dollar(
         math.floor(raw_price),
-        lambda price: _coupled_monthly_total(
-            price, clean_base, deployable_cash, buyer_closing_cost_percent
-        )
+        lambda price: _coupled_monthly_total(price, clean_base, deployable_cash)
         <= budget,
     )
 
@@ -392,7 +383,9 @@ def _cash_needed_for_percent_price(
 ) -> int:
     loan_principal = round(loan_amount(price, assumptions))
     down_payment_amount = price - loan_principal
-    return down_payment_amount + _buyer_closing_costs(price, buyer_closing_cost_percent)
+    return down_payment_amount + calculate_buyer_closing_costs(
+        price, buyer_closing_cost_percent
+    )
 
 
 def _is_cash_limit_applicable(
@@ -420,13 +413,14 @@ def _compute_cash_limited_max_price(
         return None
 
     dp_pct = assumptions.down_payment
-    buy_pct = waterfall.clean.buyer_closing_cost_percent
+    buy_pct = assumptions.buyer_closing_cost_percent
     if mortgage.va and mortgage.va.mode is VaFeeMode.UPFRONT:
-        return max_va_price(
+        candidate = max_va_price(
             waterfall.deployable_cash,
             lambda price: va_fee_for_price(price, assumptions).down_payment_plus_upfront_fee
-            + _buyer_closing_costs(price, buy_pct),
+            + calculate_buyer_closing_costs(price, buy_pct),
         )
+        return candidate if candidate < mortgage.home_price else None
     total_fraction = (dp_pct + buy_pct) / 100.0
     if total_fraction <= 0.0:
         return None
@@ -481,19 +475,18 @@ def _build_home_sale_summary(
     assumptions: LoanAssumptions,
     waterfall: _ValidatedSaleWaterfall,
 ) -> HomeSaleSummary:
-    buyer_closing_costs = _buyer_closing_costs(
-        mortgage.home_price, waterfall.clean.buyer_closing_cost_percent
+    cash_to_close = calculate_cash_to_close(mortgage, assumptions)
+    buyer_closing_costs = cash_to_close.buyer_closing_costs
+    total_cash_to_close = cash_to_close.total
+    cash_transaction_costs = (
+        waterfall.selling_costs + buyer_closing_costs + cash_to_close.upfront_loan_fee
     )
-    total_cash_to_close = mortgage.down_payment_amount + buyer_closing_costs
-    cash_transaction_costs = waterfall.selling_costs + buyer_closing_costs
-    total_transaction_costs = cash_transaction_costs
-    if mortgage.va:
-        total_transaction_costs += round(mortgage.va.amount)
-        if mortgage.va.mode is VaFeeMode.UPFRONT:
-            total_cash_to_close = (
-                round(mortgage.va.down_payment_plus_upfront_fee) + buyer_closing_costs
-            )
-            cash_transaction_costs = total_transaction_costs
+    financed_fee = 0
+    if mortgage.va and mortgage.va.mode is VaFeeMode.FINANCED:
+        financed_fee = round(mortgage.va.amount)
+    elif mortgage.fha:
+        financed_fee = mortgage.fha.financed_upfront_mip
+    total_transaction_costs = cash_transaction_costs + financed_fee
     ending_cash = (
         waterfall.net_sale_proceeds + waterfall.additional_cash - total_cash_to_close
     )
@@ -520,7 +513,7 @@ def _build_home_sale_summary(
         net_sale_proceeds=waterfall.net_sale_proceeds,
         additional_cash=waterfall.additional_cash,
         cash_reserve_target=waterfall.cash_reserve_target,
-        buyer_closing_cost_percent=waterfall.clean.buyer_closing_cost_percent,
+        buyer_closing_cost_percent=cash_to_close.buyer_closing_cost_percent,
         buyer_closing_costs=buyer_closing_costs,
         down_payment_applied=mortgage.down_payment_amount,
         down_payment_percent=down_payment_percent,
@@ -569,7 +562,6 @@ def _result_at_price(
             price,
             clean_base,
             waterfall.deployable_cash,
-            waterfall.clean.buyer_closing_cost_percent,
         )
 
     mortgage = build_mortgage_result(mode, price, effective)
@@ -611,6 +603,5 @@ def calculate_sell_and_buy_affordability(
             budget,
             clean_base,
             waterfall.deployable_cash,
-            waterfall.clean.buyer_closing_cost_percent,
         )
     return _result_at_price(CalculatorMode.AFFORDABILITY, max_price, clean_base, waterfall)

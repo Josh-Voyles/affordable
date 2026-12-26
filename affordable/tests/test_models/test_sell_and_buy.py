@@ -60,12 +60,12 @@ class TestSellAndBuyCalculator(unittest.TestCase):
             property_tax=1.0,
             house_insurance=0.5,
             pmi=0.0,
+            buyer_closing_cost_percent=3.0,
         )
         home_sale = HomeSaleAssumptions(
             sale_price=450_000.0,
             mortgage_payoff=260_000.0,
             selling_cost_percent=7.0,
-            buyer_closing_cost_percent=3.0,
             additional_cash=10_000.0,
             cash_reserve=20_000.0,
             current_monthly_payment=2_200.0,
@@ -115,12 +115,12 @@ class TestSellAndBuyCalculator(unittest.TestCase):
             hoa_monthly=200.0,
             property_tax=1.0,
             house_insurance=0.5,
+            buyer_closing_cost_percent=3.0,
         )
         home_sale = HomeSaleAssumptions(
             sale_price=700_000.0,
             mortgage_payoff=200_000.0,
             selling_cost_percent=7.0,
-            buyer_closing_cost_percent=3.0,
             cash_reserve=50_000.0,
             current_monthly_payment=3_200.0,
         )
@@ -154,12 +154,12 @@ class TestSellAndBuyCalculator(unittest.TestCase):
             hoa_monthly=150.0,
             property_tax=1.0,
             house_insurance=0.5,
+            buyer_closing_cost_percent=3.0,
         )
         home_sale = HomeSaleAssumptions(
             sale_price=320_000.0,
             mortgage_payoff=305_000.0,
             selling_cost_percent=8.0,
-            buyer_closing_cost_percent=3.0,
             cash_reserve=10_000.0,
         )
         result = calculate_sell_and_buy_payment(350_000.0, assumptions, home_sale)
@@ -184,12 +184,12 @@ class TestSellAndBuyCalculator(unittest.TestCase):
             loan_term=30.0,
             property_tax=1.0,
             house_insurance=0.5,
+            buyer_closing_cost_percent=3.0,
         )
         home_sale = HomeSaleAssumptions(
             sale_price=300_000.0,
             mortgage_payoff=250_000.0,
             selling_cost_percent=7.0,
-            buyer_closing_cost_percent=3.0,
             cash_reserve=40_000.0,
         )
         result = calculate_sell_and_buy_payment(400_000.0, assumptions, home_sale)
@@ -210,40 +210,56 @@ class TestSellAndBuyCalculator(unittest.TestCase):
             (
                 "typical_trade_up",
                 3_200.0,
-                LoanAssumptions(0.0, 6.125, 30.0, 250.0, 1.0, 0.5, 0.0),
-                HomeSaleAssumptions(450_000.0, 260_000.0, 7.0, 3.0, 0.0, 20_000.0),
+                LoanAssumptions(
+                    0.0, 6.125, 30.0, 250.0, 1.0, 0.5, 0.0, buyer_closing_cost_percent=3.0
+                ),
+                HomeSaleAssumptions(450_000.0, 260_000.0, 7.0, 0.0, 20_000.0),
             ),
             (
                 "all_cash_downsize",
                 800.0,
-                LoanAssumptions(0.0, 6.0, 30.0, 200.0, 1.2, 0.6, 0.0),
-                HomeSaleAssumptions(800_000.0, 100_000.0, 7.0, 3.0, 0.0, 50_000.0),
+                LoanAssumptions(
+                    0.0, 6.0, 30.0, 200.0, 1.2, 0.6, 0.0, buyer_closing_cost_percent=3.0
+                ),
+                HomeSaleAssumptions(800_000.0, 100_000.0, 7.0, 0.0, 50_000.0),
             ),
             (
                 "zero_down_shortfall_regime",
                 4_500.0,
-                LoanAssumptions(0.0, 6.5, 30.0, 100.0, 1.0, 0.5, 0.5),
-                HomeSaleAssumptions(300_000.0, 270_000.0, 7.0, 3.0, 0.0, 0.0),
+                LoanAssumptions(
+                    0.0, 6.5, 30.0, 100.0, 1.0, 0.5, 0.5, buyer_closing_cost_percent=3.0
+                ),
+                HomeSaleAssumptions(300_000.0, 270_000.0, 7.0, 0.0, 0.0),
             ),
             (
                 "underwater_va_zero_down",
                 3_000.0,
                 LoanAssumptions(
-                    0.0, 6.0, 30.0, 200.0, 1.0, 0.5, 0.85, loan_type=LoanType.VA
+                    0.0,
+                    6.0,
+                    30.0,
+                    200.0,
+                    1.0,
+                    0.5,
+                    0.85,
+                    loan_type=LoanType.VA,
+                    buyer_closing_cost_percent=3.0,
                 ),
-                HomeSaleAssumptions(300_000.0, 310_000.0, 7.0, 3.0, 0.0, 0.0),
+                HomeSaleAssumptions(300_000.0, 310_000.0, 7.0, 0.0, 0.0),
             ),
             (
                 "zero_closing_matches_base_calculator",
                 3_000.0,
                 LoanAssumptions(0.0, 6.125, 30.0, 350.0, 0.74, 0.74, 0.0),
-                HomeSaleAssumptions(400_000.0, 315_000.0, 0.0, 0.0, 0.0, 0.0),
+                HomeSaleAssumptions(400_000.0, 315_000.0, 0.0, 0.0, 0.0),
             ),
             (
                 "zero_interest_rate",
                 2_000.0,
-                LoanAssumptions(0.0, 0.0, 30.0, 100.0, 1.0, 0.5, 0.0),
-                HomeSaleAssumptions(400_000.0, 250_000.0, 7.0, 3.0, 0.0, 10_000.0),
+                LoanAssumptions(
+                    0.0, 0.0, 30.0, 100.0, 1.0, 0.5, 0.0, buyer_closing_cost_percent=3.0
+                ),
+                HomeSaleAssumptions(400_000.0, 250_000.0, 7.0, 0.0, 10_000.0),
             ),
         ]
         for label, budget, assumptions, home_sale in scenarios:
@@ -278,7 +294,7 @@ class TestSellAndBuyCalculator(unittest.TestCase):
         zero_closing = calculate_sell_and_buy_affordability(
             3_000.0,
             LoanAssumptions(0.0, 6.125, 30.0, 350.0, 0.74, 0.74, 0.0),
-            HomeSaleAssumptions(400_000.0, 315_000.0, 0.0, 0.0, 0.0, 0.0),
+            HomeSaleAssumptions(400_000.0, 315_000.0, 0.0, 0.0, 0.0),
         )
         base = calculate_affordability(
             3_000.0,
@@ -287,12 +303,13 @@ class TestSellAndBuyCalculator(unittest.TestCase):
         self.assertEqual(zero_closing.mortgage, base)
 
     def test_zero_net_budget_all_cash_boundary_and_hoa_exceeding_budget(self) -> None:
-        assumptions = LoanAssumptions(0.0, 6.0, 30.0, 350.0, 0.0, 0.0, 0.0)
+        assumptions = LoanAssumptions(
+            0.0, 6.0, 30.0, 350.0, 0.0, 0.0, 0.0, buyer_closing_cost_percent=3.0
+        )
         home_sale = HomeSaleAssumptions(
             sale_price=200_000.0,
             mortgage_payoff=100_000.0,
             selling_cost_percent=0.0,
-            buyer_closing_cost_percent=3.0,
         )
         at_hoa = calculate_sell_and_buy_affordability(350.0, assumptions, home_sale)
         self._assert_accounting_identities(at_hoa.home_sale)
@@ -308,7 +325,9 @@ class TestSellAndBuyCalculator(unittest.TestCase):
         self.assertEqual(below_hoa.home_sale.buyer_closing_costs, 0)
         self.assertEqual(below_hoa.home_sale.ending_cash, 100_000)
 
-        pos_tax = LoanAssumptions(0.0, 6.0, 30.0, 350.0, 1.0, 0.0, 0.0)
+        pos_tax = LoanAssumptions(
+            0.0, 6.0, 30.0, 350.0, 1.0, 0.0, 0.0, buyer_closing_cost_percent=3.0
+        )
         at_hoa_with_tax = calculate_sell_and_buy_affordability(
             350.0, pos_tax, home_sale
         )
@@ -323,12 +342,12 @@ class TestSellAndBuyCalculator(unittest.TestCase):
             property_tax=1.0,
             house_insurance=0.5,
             down_payment_unit=DownPaymentUnit.PERCENT,
+            buyer_closing_cost_percent=3.0,
         )
         home_sale = HomeSaleAssumptions(
             sale_price=350_000.0,
             mortgage_payoff=200_000.0,
             selling_cost_percent=7.0,
-            buyer_closing_cost_percent=3.0,
             cash_reserve=17_500.0,
             down_payment_source=DownPaymentSource.CUSTOM,
         )
@@ -361,7 +380,6 @@ class TestSellAndBuyCalculator(unittest.TestCase):
             sale_price=300_000.0,
             mortgage_payoff=310_000.0,
             selling_cost_percent=7.0,
-            buyer_closing_cost_percent=0.0,
             down_payment_source=DownPaymentSource.CUSTOM,
         )
         result = calculate_sell_and_buy_affordability(3_000.0, assumptions, home_sale)
@@ -384,14 +402,15 @@ class TestSellAndBuyCalculator(unittest.TestCase):
                     HomeSaleAssumptions(
                         sale_price=net_cash,
                         selling_cost_percent=0.0,
-                        buyer_closing_cost_percent=0.0,
                     ),
                 )
                 self.assertEqual(res.home_sale.down_payment_percent, expected_pct)
 
     def test_huge_budget_runs_in_constant_time(self) -> None:
-        assumptions = LoanAssumptions(0.0, 6.0, 30.0, 500.0, 1.5, 0.75, 0.0)
-        home_sale = HomeSaleAssumptions(1_000_000.0, 200_000.0, 7.0, 3.0)
+        assumptions = LoanAssumptions(
+            0.0, 6.0, 30.0, 500.0, 1.5, 0.75, 0.0, buyer_closing_cost_percent=3.0
+        )
+        home_sale = HomeSaleAssumptions(1_000_000.0, 200_000.0, 7.0)
         start = time.monotonic()
         result = calculate_sell_and_buy_affordability(1e15, assumptions, home_sale)
         elapsed = time.monotonic() - start
@@ -413,8 +432,6 @@ class TestSellAndBuyCalculator(unittest.TestCase):
             HomeSaleAssumptions(sale_price=cast(Any, True)),
             HomeSaleAssumptions(sale_price=400_000.0, mortgage_payoff=-10.0),
             HomeSaleAssumptions(sale_price=400_000.0, selling_cost_percent=100.1),
-            HomeSaleAssumptions(sale_price=400_000.0, buyer_closing_cost_percent=100.0),
-            HomeSaleAssumptions(sale_price=400_000.0, buyer_closing_cost_percent=105.0),
             HomeSaleAssumptions(sale_price=400_000.0, additional_cash=-5.0),
             HomeSaleAssumptions(sale_price=400_000.0, cash_reserve=-5.0),
             HomeSaleAssumptions(sale_price=400_000.0, current_monthly_payment=-1.0),
@@ -431,16 +448,32 @@ class TestSellAndBuyCalculator(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     calculate_sell_and_buy_affordability(3_000.0, base, bad)
 
+        for bad_closing in (100.0, 105.0):
+            bad_loan = LoanAssumptions(
+                0.0, 6.0, 30.0, buyer_closing_cost_percent=bad_closing
+            )
+            with self.assertRaises(ValueError):
+                calculate_sell_and_buy_payment(
+                    400_000.0, bad_loan, HomeSaleAssumptions(400_000.0)
+                )
+
         with self.assertRaises(ValueError):
             calculate_sell_and_buy_payment(
-                1e308, base, HomeSaleAssumptions(400_000.0, buyer_closing_cost_percent=3.0)
+                1e308,
+                LoanAssumptions(0.0, 6.0, 30.0, buyer_closing_cost_percent=3.0),
+                HomeSaleAssumptions(400_000.0),
             )
 
     def test_va_upfront_fee_and_sale_proceeds_meet_the_down_payment_tier_together(self) -> None:
-        loan = LoanAssumptions(0, 6, 30, loan_type=LoanType.VA, va_fee_mode=VaFeeMode.UPFRONT)
-        sale = HomeSaleAssumptions(
-            20_850, selling_cost_percent=0, buyer_closing_cost_percent=3, cash_reserve=2_000
+        loan = LoanAssumptions(
+            0,
+            6,
+            30,
+            loan_type=LoanType.VA,
+            va_fee_mode=VaFeeMode.UPFRONT,
+            buyer_closing_cost_percent=3.0,
         )
+        sale = HomeSaleAssumptions(20_850, selling_cost_percent=0, cash_reserve=2_000)
         result = calculate_sell_and_buy_payment(200_000, loan, sale)
         summary = result.home_sale
         self.assertEqual(summary.down_payment_applied, 10_000)
@@ -461,7 +494,8 @@ class TestSellAndBuyCalculator(unittest.TestCase):
 
     def test_va_custom_down_payment_cash_limit_includes_only_upfront_fees(self) -> None:
         sale = HomeSaleAssumptions(
-            4_300, selling_cost_percent=0, buyer_closing_cost_percent=0,
+            4_300,
+            selling_cost_percent=0,
             down_payment_source=DownPaymentSource.CUSTOM,
         )
         for mode in VaFeeMode:
@@ -481,13 +515,21 @@ class TestSellAndBuyCalculator(unittest.TestCase):
 
     def test_va_financed_fee_counts_once_in_cash_flow_break_even(self) -> None:
         sale = HomeSaleAssumptions(
-            20_000, current_monthly_payment=1_000, selling_cost_percent=0,
-            buyer_closing_cost_percent=3,
+            20_000,
+            current_monthly_payment=1_000,
+            selling_cost_percent=0,
             down_payment_source=DownPaymentSource.CUSTOM,
         )
         for mode, months in ((VaFeeMode.FINANCED, 14), (VaFeeMode.UPFRONT, 24)):
             with self.subTest(mode=mode):
-                loan = LoanAssumptions(0, 0, 30, loan_type=LoanType.VA, va_fee_mode=mode)
+                loan = LoanAssumptions(
+                    0,
+                    0,
+                    30,
+                    loan_type=LoanType.VA,
+                    va_fee_mode=mode,
+                    buyer_closing_cost_percent=3.0,
+                )
                 summary = calculate_sell_and_buy_payment(200_000, loan, sale).home_sale
                 self.assertEqual(summary.total_transaction_costs, 10_300)
                 self.assertEqual(summary.cash_flow_breakeven_months, months)
@@ -503,6 +545,7 @@ class TestSellAndBuyCalculator(unittest.TestCase):
             pmi=0.85,
             down_payment_unit=DownPaymentUnit.PERCENT,
             loan_type=LoanType.VA,
+            buyer_closing_cost_percent=3.0,
         )
         proceeds_sale = HomeSaleAssumptions(
             sale_price=400_000.0,

@@ -10,6 +10,8 @@ const DEFAULT_LOAN_TERM = BOOTSTRAP.default_loan_term;
 const DEFAULT_PMI_PLACEHOLDER = BOOTSTRAP.default_pmi_placeholder;
 const DEFAULT_PMI_WARNING = BOOTSTRAP.default_pmi_warning;
 const DOWN_PAYMENT_PLACEHOLDERS = BOOTSTRAP.down_payment_placeholders;
+const PROPERTY_TAX_PLACEHOLDERS = BOOTSTRAP.property_tax_placeholders;
+const HOUSE_INSURANCE_PLACEHOLDERS = BOOTSTRAP.house_insurance_placeholders;
 
 const calculatorPage = document.getElementById("calculatorPage");
 const guidePage = document.getElementById("guidePage");
@@ -65,6 +67,8 @@ const formController = createFormController({
   defaultLoanTerm: DEFAULT_LOAN_TERM,
   defaultPmiPlaceholder: DEFAULT_PMI_PLACEHOLDER,
   downPaymentPlaceholders: DOWN_PAYMENT_PLACEHOLDERS,
+  propertyTaxPlaceholders: PROPERTY_TAX_PLACEHOLDERS,
+  houseInsurancePlaceholders: HOUSE_INSURANCE_PLACEHOLDERS,
   onChange: ({ mode, loanOptionsChanged, statusMessage } = {}) => {
     formController.showError("");
     if (mode || loanOptionsChanged) {
@@ -105,8 +109,9 @@ const summaryController = createSummaryController({
   defaultPmiWarning: DEFAULT_PMI_WARNING,
   getFallbackFocus: () => formController.getFallbackFocus(),
   onUseVa: applyVaLoanAndRecalculate,
+  onApplyPmi: applySuggestedPmiAndRecalculate,
   onUseSaleProceeds: applySaleProceedsAndRecalculate,
-  onHandoffPrice: handoffPriceToPayment,
+  onHandoffMode: handoffBetweenModes,
 });
 
 const amortizationController = createAmortizationController({
@@ -126,6 +131,9 @@ function renderState(state, options) {
   latestState = state;
   summaryController.render(state, options);
   amortizationController.render(state, options);
+  if (!options?.extraOnly) {
+    formController.updatePmiHint(state);
+  }
 }
 
 function clearAll({ statusMessage, summaryMessage } = {}) {
@@ -137,6 +145,7 @@ function clearAll({ statusMessage, summaryMessage } = {}) {
     summaryMessage,
   });
   formController.setFormStatus(statusMessage);
+  formController.updatePmiHint(null);
   amortizationController.clear();
 }
 
@@ -181,6 +190,19 @@ async function applyVaLoanAndRecalculate() {
   });
 }
 
+async function applySuggestedPmiAndRecalculate(rate) {
+  if (!rate) {
+    return;
+  }
+  formController.setPmiInput(rate);
+  formController.focusPmi();
+  summaryController.resetPmiDismissed();
+  await submitCalculation({
+    statusPrefix: `Updated (${rate}% PMI)`,
+    errorFallback: "Unable to apply PMI estimate.",
+  });
+}
+
 async function applySaleProceedsAndRecalculate() {
   formController.setUseSaleProceeds(true);
   summaryController.resetPmiDismissed();
@@ -190,16 +212,33 @@ async function applySaleProceedsAndRecalculate() {
   });
 }
 
-async function handoffPriceToPayment() {
-  if (!latestState || latestState.mode !== "affordability" || latestState.home_price <= 0) {
+const MODE_HANDOFF = {
+  affordability: {
+    targetMode: "payment",
+    valueKey: "home_price",
+    statusPrefix: "Updated (Find Monthly Payment)",
+    errorFallback: "Unable to calculate monthly payment.",
+  },
+  payment: {
+    targetMode: "affordability",
+    valueKey: "monthly_payment",
+    statusPrefix: "Updated (Find Home Price)",
+    errorFallback: "Unable to calculate home price.",
+  },
+};
+
+async function handoffBetweenModes() {
+  const handoff = latestState ? MODE_HANDOFF[latestState.mode] : null;
+  const value = handoff ? Number(latestState[handoff.valueKey]) : 0;
+  if (!handoff || !(value > 0)) {
     return;
   }
-  formController.applyModeUi("payment");
-  formController.setHomePriceInput(latestState.home_price);
+  formController.applyModeUi(handoff.targetMode);
+  formController.setPrimaryInput(handoff.targetMode, value);
   summaryController.resetPmiDismissed();
   await submitCalculation({
-    statusPrefix: "Testing payment",
-    errorFallback: "Unable to calculate monthly payment.",
+    statusPrefix: handoff.statusPrefix,
+    errorFallback: handoff.errorFallback,
   });
 }
 

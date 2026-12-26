@@ -31,6 +31,10 @@ export function formatCurrency(value) {
   return "$" + Number(value).toLocaleString("en-US");
 }
 
+export function formatPmiRate(value) {
+  return Number(value).toFixed(2);
+}
+
 export const formatCurrencyWithCents = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",

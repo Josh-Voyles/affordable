@@ -38,10 +38,11 @@ flake8 affordable --count --max-complexity=10 --max-line-length=127 --statistics
 
 ## Key features
 
-- **Dual-mode mortgage calculation.** Switch between **Find Home Price** and **Find Monthly Payment** while preserving shared loan assumptions, down payment unit, loan type, and current-home sale inputs.
-- **Sell-and-buy transition planning.** Toggle **Selling a current home?** to calculate net sale proceeds, buyer closing costs, cash left over or shortfall, reserve shortfall, and monthly payment delta, or apply a custom down payment target.
+- **Dual-mode mortgage calculation.** Switch between **Find Home Price** and **Find Monthly Payment** while preserving shared loan assumptions, unit toggles, loan type, and current-home sale inputs.
+- **Estimated cash to close and buyer closing costs.** Estimate upfront cash needed (down payment, editable buyer closing costs with a 3% default, and any upfront VA funding fee) for both buy-only and sell-and-buy scenarios without distorting monthly payments.
+- **Sell-and-buy transition planning.** Toggle **Selling a current home?** to calculate net sale proceeds, cash to close, cash left over or shortfall, reserve shortfall, and monthly payment delta, or apply a custom down payment target.
 - **Conventional, VA, and FHA purchases.** Conventional loans offer PMI guidance below 20% down. VA loans exclude PMI and let you [finance the VA funding fee, pay at closing, or select an exemption](affordable/docs/user_guide.md#how-does-affordable-calculate-the-va-funding-fee). FHA estimates default to 3.5% down, finance the whole-dollar upfront mortgage insurance premium, and include first-year monthly MIP in both modes. See the [user guide](affordable/docs/user_guide.md#how-does-affordable-estimate-an-fha-purchase) for eligibility assumptions and HUD sources.
-- **Flexible down payment units.** Enter down payments in dollars (`$`) or as a percentage (`%`) in either mode.
+- **Flexible input units.** Enter down payments in dollars (`$`) or percent (`%`), and enter property tax and homeowner's insurance in dollars per year (`$/yr`) or percent per year (`%/yr`) in either mode.
 - **Monthly cost breakdown and lifetime totals.** Inspect principal and interest (P&I), property tax, homeowner's insurance, HOA fees, and mortgage insurance as whole-dollar amounts and percentage shares. The amortization section shows scheduled FHA premiums separately from total P&I.
 - **Interactive loan amortization and extra principal simulator.** Explore balance, equity, and cumulative interest by year, view conventional 80% and 78% LTV PMI drop-off milestones, simulate extra monthly principal savings, and expand yearly or monthly schedules.
 - **Built-in user guide.** Read mortgage term explanations and step-by-step instructions directly in the application.
@@ -71,6 +72,7 @@ flake8 affordable --count --max-complexity=10 --max-line-length=127 --statistics
     │   ├── test_models
     │   │   ├── __init__.py
     │   │   ├── test_amortization.py
+    │   │   ├── test_cash_to_close.py
     │   │   ├── test_fha.py
     │   │   ├── test_mortgage.py
     │   │   ├── test_scenario.py
@@ -78,8 +80,10 @@ flake8 affordable --count --max-complexity=10 --max-line-length=127 --statistics
     │   └── test_views
     │       ├── __init__.py
     │       ├── test_api.py
+    │       ├── test_closing_costs_api.py
     │       ├── test_markdown_renderer.py
     │       ├── test_page.py
+    │       ├── test_recalculation.js
     │       └── test_web_app.py
     └── views
         ├── __init__.py
