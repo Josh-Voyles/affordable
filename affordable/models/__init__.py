@@ -13,8 +13,12 @@ from models.amortization import (
 )
 from models.fha import FhaInsurance, FhaInsuranceDict
 from models.mortgage import (
+    DEFAULT_BUYER_CLOSING_COST_PERCENT,
     RECOMMENDED_DOWN_PAYMENT_PERCENT,
+    AnnualCostUnit,
     CalculatorMode,
+    CashToClose,
+    CashToCloseDict,
     DownPaymentUnit,
     LoanAssumptions,
     LoanType,
@@ -25,6 +29,8 @@ from models.mortgage import (
     RoundedMonthlyBreakdown,
     RoundedMonthlyBreakdownDict,
     calculate_affordability,
+    calculate_buyer_closing_costs,
+    calculate_cash_to_close,
     calculate_down_payment_percent,
     calculate_max_home_price,
     calculate_monthly_breakdown,
@@ -36,7 +42,6 @@ from models.mortgage import (
 )
 from models.scenario import MortgageScenario, evaluate_scenario
 from models.sell_and_buy import (
-    DEFAULT_BUYER_CLOSING_COST_PERCENT,
     DEFAULT_SELLING_COST_PERCENT,
     DownPaymentSource,
     HomeSaleAssumptions,
@@ -54,7 +59,10 @@ __all__ = [
     "AmortizationPointDict",
     "AmortizationSchedule",
     "AmortizationScheduleDict",
+    "AnnualCostUnit",
     "CalculatorMode",
+    "CashToClose",
+    "CashToCloseDict",
     "DEFAULT_BUYER_CLOSING_COST_PERCENT",
     "DEFAULT_SELLING_COST_PERCENT",
     "DownPaymentSource",
@@ -79,6 +87,8 @@ __all__ = [
     "SellAndBuyResult",
     "calculate_affordability",
     "calculate_amortization_schedule",
+    "calculate_buyer_closing_costs",
+    "calculate_cash_to_close",
     "calculate_down_payment_percent",
     "calculate_max_home_price",
     "calculate_monthly_breakdown",

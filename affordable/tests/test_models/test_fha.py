@@ -110,33 +110,34 @@ class TestFhaPurchase(unittest.TestCase):
             loan_payment_factor(FHA)
 
     def test_sale_proceeds_cash_and_payment_limits(self) -> None:
+        fha_loan = replace(FHA, buyer_closing_cost_percent=3.0)
         sale = HomeSaleAssumptions(
             100000, mortgage_payoff=64000, cash_reserve=5000, additional_cash=2000
         )
-        capped = calculate_sell_and_buy_affordability(10000, FHA, sale)
+        capped = calculate_sell_and_buy_affordability(10000, fha_loan, sale)
         self.assertEqual(capped.mortgage.home_price, 400000)
         self.assertEqual(capped.home_sale.down_payment_applied, 14000)
         self.assertEqual(capped.home_sale.total_cash_to_close, 26000)
         self.assertEqual(capped.home_sale.cash_left_after_closing, 5000)
         self.assertEqual(capped.home_sale.mortgage_balance_delta, 392755 - 64000)
         with self.assertRaisesRegex(ValueError, "3.5%"):
-            calculate_sell_and_buy_payment(400001, FHA, sale)
+            calculate_sell_and_buy_payment(400001, fha_loan, sale)
         with self.assertRaisesRegex(ValueError, "No cash"):
-            calculate_sell_and_buy_affordability(3000, FHA, replace(sale, cash_reserve=31000))
+            calculate_sell_and_buy_affordability(3000, fha_loan, replace(sale, cash_reserve=31000))
 
         budget = 2100
-        result = calculate_sell_and_buy_affordability(budget, FHA, sale)
+        result = calculate_sell_and_buy_affordability(budget, fha_loan, sale)
         price = result.mortgage.home_price
-        payment = calculate_sell_and_buy_payment(price, FHA, sale)
+        payment = calculate_sell_and_buy_payment(price, fha_loan, sale)
         self.assertEqual(result.mortgage.exact_monthly, payment.mortgage.exact_monthly)
         self.assertLessEqual(payment.mortgage.exact_monthly.total, budget)
         self.assertGreater(
-            calculate_sell_and_buy_payment(price + 1, FHA, sale).mortgage.exact_monthly.total,
+            calculate_sell_and_buy_payment(price + 1, fha_loan, sale).mortgage.exact_monthly.total,
             budget,
         )
 
         custom = replace(sale, down_payment_source=DownPaymentSource.CUSTOM)
-        short = calculate_sell_and_buy_affordability(4000, FHA, custom)
+        short = calculate_sell_and_buy_affordability(4000, fha_loan, custom)
         self.assertGreater(short.home_sale.cash_shortfall, 0)
         self.assertEqual(short.home_sale.cash_limited_max_price, 400000)
         self.assertEqual(short.home_sale.total_cash_to_close,

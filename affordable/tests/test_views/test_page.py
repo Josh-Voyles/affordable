@@ -166,6 +166,14 @@ class TestPageRendering(unittest.TestCase):
             bootstrap["down_payment_placeholders"],
             {"dollars": "0", "percent": "0"},
         )
+        self.assertEqual(
+            bootstrap["property_tax_placeholders"],
+            {"percent": "0.74", "dollars": "0"},
+        )
+        self.assertEqual(
+            bootstrap["house_insurance_placeholders"],
+            {"percent": "0.74", "dollars": "0"},
+        )
         self.assertNotIn("initial_state", bootstrap)
         self.assertIn("is-empty", self.dom.by_id["summaryCard"].classes)
         for control in ("jumpToSummaryBtn", "extraMonthlyPrincipal", "applyExtraButton"):
@@ -216,6 +224,21 @@ class TestPageRendering(unittest.TestCase):
         self.assertEqual([r.attrs["tabindex"] for r in loan_radios], ["0", "-1", "-1"])
         self.assertEqual(self.dom.by_id["downPayment"].attrs["data-fha-percent"], "3.5")
         self.assertIn("hidden", self.dom.by_id["fhaSummary"].classes)
+
+        for switch_id, input_id, label_aria in (
+            ("propertyTaxUnitSwitch", "propertyTax", "Property tax unit"),
+            ("houseInsuranceUnitSwitch", "houseInsurance", "Homeowner's insurance unit"),
+        ):
+            switch = self.dom.by_id[switch_id]
+            self.assertEqual(switch.attrs.get("role"), "radiogroup")
+            self.assertEqual(switch.attrs.get("aria-label"), label_aria)
+            self.assertIn("seg-control-attached-annual", switch.classes)
+            radios = [c for c in switch.children if c.attrs.get("role") == "radio"]
+            self.assertEqual([r.attrs.get("data-unit") for r in radios], ["dollars", "percent"])
+            self.assertEqual([r.text for r in radios], ["$/yr", "%/yr"])
+            self.assertEqual([r.attrs.get("aria-checked") for r in radios], ["false", "true"])
+            self.assertEqual([r.attrs.get("tabindex") for r in radios], ["-1", "0"])
+            self.assertNotIn("maxlength", self.dom.by_id[input_id].attrs)
 
     def test_va_fee_controls_and_exemption_guidance(self) -> None:
         fields = self.dom.by_id["vaFields"]
@@ -316,6 +339,10 @@ class TestPageRendering(unittest.TestCase):
             "mortgagePayoff",
             "sellingCostPercent",
             "buyerClosingCostPercent",
+            "closingCostHint",
+            "cashToCloseSummary",
+            "cashToCloseTotal",
+            "cashToCloseSub",
             "cashReserve",
             "additionalCash",
             "useSaleProceedsCheckbox",
@@ -325,6 +352,19 @@ class TestPageRendering(unittest.TestCase):
             "handoffPriceBtn",
         ):
             self.assertIn(required_id, self.dom.by_id)
+
+        closing_input = self.dom.by_id["buyerClosingCostPercent"]
+        self.assertEqual(closing_input.attrs.get("name"), "buyer_closing_cost_percent")
+        self.assertEqual(closing_input.attrs.get("placeholder"), "3")
+        self.assertNotIn("disabled", closing_input.attrs)
+        self.assertIn("hidden", self.dom.by_id["closingCostHint"].classes)
+        self.assertGreater(
+            closing_input.order, self.dom.by_id["calculatorFormFields"].order
+        )
+        self.assertLess(
+            self.dom.by_id["cashToCloseSummary"].order,
+            self.dom.by_id["homeSaleSummary"].order,
+        )
 
     def test_missing_guide_returns_affordable_issue_link(self) -> None:
         self.assertEqual(

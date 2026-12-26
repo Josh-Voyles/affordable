@@ -486,6 +486,12 @@
     .seg-control-attached .seg-option:focus-visible {
       outline-offset: -2px;
     }
+    .seg-control-attached-annual {
+      width: 86px;
+    }
+    .seg-control-attached-annual .seg-option {
+      font-size: 0.74rem;
+    }
     .form-actions {
       margin-top: 16px;
       padding-top: 16px;
@@ -951,6 +957,23 @@
       color: var(--accent-hover);
       text-decoration: underline;
       text-underline-offset: 2px;
+    }
+    .cash-to-close-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-control);
+    }
+    .cash-to-close-copy {
+      min-width: 0;
+    }
+    .cash-to-close-strip .metric-value {
+      margin-top: 0;
+      flex-shrink: 0;
     }
     .home-sale-summary {
       border: 1px solid var(--border);
@@ -1479,6 +1502,10 @@
       .summary-metrics,
       .sale-waterfall-strip {
         grid-template-columns: 1fr;
+      }
+      .cash-to-close-strip {
+        flex-wrap: wrap;
+        gap: 4px 12px;
       }
       .mode-toggle .seg-option {
         font-size: 0.76rem;

@@ -79,7 +79,7 @@
 
             <div id="homeSalePanel" class="home-sale-panel hidden" aria-hidden="true" inert>
               <div class="form-grid">
-                <div class="field field-full">
+                <div class="field">
                   <label class="field-label" for="salePrice">Expected Sale Price</label>
                   <div class="field-control">
                     <input id="salePrice" type="text" inputmode="decimal"
@@ -98,15 +98,6 @@
                 </div>
 
                 <div class="field">
-                  <label class="field-label" for="currentMonthlyPayment">Current Payment</label>
-                  <div class="field-control">
-                    <input id="currentMonthlyPayment" type="text" inputmode="decimal"
-                           placeholder="Optional" autocomplete="off" disabled>
-                    <span class="field-unit">$/mo</span>
-                  </div>
-                </div>
-
-                <div class="field">
                   <label class="field-label" for="sellingCostPercent">Selling Costs</label>
                   <div class="field-control">
                     <input id="sellingCostPercent" type="text" inputmode="decimal"
@@ -117,14 +108,12 @@
                 </div>
 
                 <div class="field">
-                  <label class="field-label" for="buyerClosingCostPercent">Buyer Closing Costs</label>
+                  <label class="field-label" for="currentMonthlyPayment">Current Payment</label>
                   <div class="field-control">
-                    <input id="buyerClosingCostPercent" type="text" inputmode="decimal"
-                           maxlength="6" placeholder="{{buyer_closing_placeholder}}"
-                           autocomplete="off" disabled>
-                    <span class="field-unit">%</span>
+                    <input id="currentMonthlyPayment" type="text" inputmode="decimal"
+                           placeholder="Optional" autocomplete="off" disabled>
+                    <span class="field-unit">$/mo</span>
                   </div>
-                  <span id="vaClosingHint" class="status-note hidden">Exclude the VA funding fee.</span>
                 </div>
 
                 <div class="field">
@@ -260,12 +249,23 @@
               </div>
 
               <div class="field">
-                <label class="field-label" for="propertyTax">Property Tax Rate</label>
+                <label class="field-label" for="propertyTax">Property Tax</label>
                 <div class="field-control">
                   <input id="propertyTax" name="property_tax" type="text"
-                         inputmode="decimal" maxlength="6" placeholder="{{tax_placeholder}}"
+                         inputmode="decimal" placeholder="{{tax_placeholder}}"
                          autocomplete="off">
-                  <span class="field-unit">%/yr</span>
+                  <div id="propertyTaxUnitSwitch"
+                       class="seg-control seg-control-attached seg-control-attached-annual"
+                       role="radiogroup" aria-label="Property tax unit">
+                    <button id="propertyTaxDollarsBtn" type="button" role="radio"
+                            class="seg-option" data-unit="dollars"
+                            aria-label="Dollars per year ($/yr)" aria-checked="false"
+                            tabindex="-1">$/yr</button>
+                    <button id="propertyTaxPercentBtn" type="button" role="radio"
+                            class="seg-option active" data-unit="percent"
+                            aria-label="Percent per year (%/yr)" aria-checked="true"
+                            tabindex="0">%/yr</button>
+                  </div>
                 </div>
               </div>
 
@@ -273,9 +273,20 @@
                 <label class="field-label" for="houseInsurance">Homeowner's Insurance</label>
                 <div class="field-control">
                   <input id="houseInsurance" name="house_insurance" type="text"
-                         inputmode="decimal" maxlength="6"
-                         placeholder="{{insurance_placeholder}}" autocomplete="off">
-                  <span class="field-unit">%/yr</span>
+                         inputmode="decimal" placeholder="{{insurance_placeholder}}"
+                         autocomplete="off">
+                  <div id="houseInsuranceUnitSwitch"
+                       class="seg-control seg-control-attached seg-control-attached-annual"
+                       role="radiogroup" aria-label="Homeowner's insurance unit">
+                    <button id="houseInsuranceDollarsBtn" type="button" role="radio"
+                            class="seg-option" data-unit="dollars"
+                            aria-label="Dollars per year ($/yr)" aria-checked="false"
+                            tabindex="-1">$/yr</button>
+                    <button id="houseInsurancePercentBtn" type="button" role="radio"
+                            class="seg-option active" data-unit="percent"
+                            aria-label="Percent per year (%/yr)" aria-checked="true"
+                            tabindex="0">%/yr</button>
+                  </div>
                 </div>
               </div>
 
@@ -297,6 +308,17 @@
                          maxlength="6" placeholder="{{pmi_placeholder}}" autocomplete="off">
                   <span id="pmiUnit" class="field-unit">%</span>
                 </div>
+              </div>
+
+              <div class="field field-full">
+                <label class="field-label" for="buyerClosingCostPercent">Buyer Closing Costs</label>
+                <div class="field-control">
+                  <input id="buyerClosingCostPercent" name="buyer_closing_cost_percent"
+                         type="text" inputmode="decimal" maxlength="6"
+                         placeholder="{{buyer_closing_placeholder}}" autocomplete="off">
+                  <span class="field-unit">%</span>
+                </div>
+                <span id="closingCostHint" class="status-note hidden"></span>
               </div>
             </div>
 
@@ -340,6 +362,15 @@
                   </div>
                 </div>
                 <div id="downPaymentHeader" class="down-payment-note">Down Payment: &#8212;</div>
+              </div>
+
+              <div id="cashToCloseSummary" class="cash-to-close-strip"
+                   aria-label="Estimated cash to close">
+                <div class="cash-to-close-copy">
+                  <div class="metric-label">Est. Cash to Close</div>
+                  <div id="cashToCloseSub" class="metric-sub">Down payment + buyer closing costs</div>
+                </div>
+                <div id="cashToCloseTotal" class="metric-value">$0</div>
               </div>
 
               <div id="homeSaleSummary" class="home-sale-summary hidden"

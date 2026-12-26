@@ -78,7 +78,6 @@ class TestMortgageScenario(unittest.TestCase):
             home_sale=HomeSaleAssumptions(
                 sale_price=19_600.0,
                 selling_cost_percent=0.0,
-                buyer_closing_cost_percent=0.0,
             ),
         )
         self.assertEqual(sell_196.down_payment_percent, 19.6)
@@ -97,6 +96,7 @@ class TestMortgageScenario(unittest.TestCase):
             pmi=0.85,
             down_payment_unit=DownPaymentUnit.PERCENT,
             loan_type=LoanType.VA,
+            buyer_closing_cost_percent=3.0,
         )
         scenario = evaluate_scenario(
             CalculatorMode.AFFORDABILITY,

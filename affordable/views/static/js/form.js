@@ -9,6 +9,8 @@ export function createFormController({
   defaultLoanTerm,
   defaultPmiPlaceholder,
   downPaymentPlaceholders,
+  propertyTaxPlaceholders,
+  houseInsurancePlaceholders,
   onChange,
   onSubmit,
   onReset,
@@ -28,10 +30,11 @@ export function createFormController({
     mortgage_payoff: document.getElementById("mortgagePayoff"),
     current_monthly_payment: document.getElementById("currentMonthlyPayment"),
     selling_cost_percent: document.getElementById("sellingCostPercent"),
-    buyer_closing_cost_percent: document.getElementById("buyerClosingCostPercent"),
     cash_reserve: document.getElementById("cashReserve"),
     additional_cash: document.getElementById("additionalCash"),
   };
+  const buyerClosingCostInput = document.getElementById("buyerClosingCostPercent");
+  const closingCostHint = document.getElementById("closingCostHint");
   const downPaymentLabel = document.getElementById("downPaymentLabel");
   const downPaymentControl = document.getElementById("downPaymentControl");
   const useProceedsToggleWrap = document.getElementById("useProceedsToggleWrap");
@@ -48,7 +51,6 @@ export function createFormController({
   const vaExempt = document.getElementById("vaExempt");
   const vaFinanceFee = document.getElementById("vaFinanceFee");
   const vaPaymentNote = document.getElementById("vaPaymentNote");
-  const vaClosingHint = document.getElementById("vaClosingHint");
   const loanTermSwitch = document.getElementById("loanTermSwitch");
   const loanTermRadios = Array.from(loanTermSwitch.querySelectorAll('[role="radio"]'));
   const downPaymentInput = document.getElementById("downPayment");
@@ -83,6 +85,77 @@ export function createFormController({
   let useSaleProceeds = true;
   const downPaymentDrafts = { dollars: "", percent: "" };
   let conventionalPmiDraft = "";
+
+  function createAnnualUnitToggle(inputId, switchId, placeholders) {
+    const input = document.getElementById(inputId);
+    const unitSwitch = document.getElementById(switchId);
+    const unitRadios = Array.from(unitSwitch.querySelectorAll('[role="radio"]'));
+    const drafts = { percent: "", dollars: "" };
+    let activeUnit = "percent";
+
+    function applyUi(unit) {
+      activeUnit = unit === "dollars" ? "dollars" : "percent";
+      unitRadios.forEach((radio) => {
+        const selected = radio.dataset.unit === activeUnit;
+        radio.classList.toggle("active", selected);
+        radio.setAttribute("aria-checked", selected ? "true" : "false");
+        radio.tabIndex = selected ? 0 : -1;
+      });
+      input.placeholder = placeholders[activeUnit];
+    }
+
+    function switchUnit(unit, shouldFocus) {
+      if ((unit !== "percent" && unit !== "dollars") || unit === activeUnit) {
+        return;
+      }
+      drafts[activeUnit] = input.value;
+      applyUi(unit);
+      const restored = drafts[activeUnit] || "";
+      input.value = restored;
+      input.dataset.lastValid = restored;
+      onChange();
+      if (shouldFocus) {
+        const targetRadio = unitRadios.find((radio) => radio.dataset.unit === activeUnit);
+        if (targetRadio) {
+          targetRadio.focus();
+        }
+      }
+    }
+
+    function reset() {
+      drafts.percent = "";
+      drafts.dollars = "";
+      applyUi(activeUnit);
+    }
+
+    function bind() {
+      bindRadioGroup(
+        unitSwitch,
+        unitRadios,
+        () => activeUnit,
+        (radio) => radio.dataset.unit,
+        switchUnit
+      );
+    }
+
+    return {
+      getUnit: () => activeUnit,
+      applyUi,
+      reset,
+      bind,
+    };
+  }
+
+  const propertyTaxUnit = createAnnualUnitToggle(
+    "propertyTax",
+    "propertyTaxUnitSwitch",
+    propertyTaxPlaceholders
+  );
+  const houseInsuranceUnit = createAnnualUnitToggle(
+    "houseInsurance",
+    "houseInsuranceUnitSwitch",
+    houseInsurancePlaceholders
+  );
 
   function getActiveMode() {
     return activeMode;
@@ -277,11 +350,17 @@ export function createFormController({
     const disablePmi = loanType !== "conventional";
     vaFields.disabled = loanType !== "va";
     vaFields.classList.toggle("hidden", vaFields.disabled);
-    vaClosingHint.classList.toggle("hidden", vaFields.disabled);
-    if (vaFields.disabled) {
-      homeSaleInputs.buyer_closing_cost_percent.removeAttribute("aria-describedby");
+    const hintText = loanType === "va"
+      ? "Exclude the VA funding fee."
+      : isFha
+        ? "Exclude the FHA upfront mortgage insurance premium."
+        : "";
+    closingCostHint.textContent = hintText;
+    closingCostHint.classList.toggle("hidden", !hintText);
+    if (hintText) {
+      buyerClosingCostInput.setAttribute("aria-describedby", closingCostHint.id);
     } else {
-      homeSaleInputs.buyer_closing_cost_percent.setAttribute("aria-describedby", vaClosingHint.id);
+      buyerClosingCostInput.removeAttribute("aria-describedby");
     }
     updateVaOptions();
     loanTypeRadios.forEach((radio) => {
@@ -380,6 +459,8 @@ export function createFormController({
     }
     basePayload.loan_type = activeLoanType;
     basePayload.loan_term = activeLoanTerm;
+    basePayload.property_tax_unit = propertyTaxUnit.getUnit();
+    basePayload.house_insurance_unit = houseInsuranceUnit.getUnit();
     if (activeLoanType === "va") {
       basePayload.va_use = vaFirstUse.checked ? "first" : "subsequent";
       basePayload.va_fee_mode = vaFeeMode();
@@ -407,6 +488,8 @@ export function createFormController({
     });
     applyModeUi(activeMode);
     applyDownPaymentUnitUi(activeDownPaymentUnit);
+    propertyTaxUnit.reset();
+    houseInsuranceUnit.reset();
     applyLoanTypeUi(activeLoanType);
     applyLoanTermUi(defaultLoanTerm);
     applySellingHomeUi(isSellingHome);
@@ -443,6 +526,8 @@ export function createFormController({
       (radio) => radio.dataset.unit,
       switchDownPaymentUnit
     );
+    propertyTaxUnit.bind();
+    houseInsuranceUnit.bind();
 
     bindRadioGroup(
       loanTypeSwitch,

@@ -46,6 +46,30 @@ function buildSummaryStatusText(state, dismissed = false) {
   return "Estimate updated for your current loan assumptions.";
 }
 
+function formatCashToCloseSub(cashToClose, homePrice, { compact = false } = {}) {
+  if (Number(homePrice) <= 0 || !cashToClose) {
+    return "No upfront cash estimated";
+  }
+  const fmt = compact ? formatCompactCurrency : formatCurrency;
+  const parts = [];
+  if (Number(cashToClose.down_payment) > 0) {
+    parts.push(`${fmt(cashToClose.down_payment)} down`);
+  }
+  if (Number(cashToClose.buyer_closing_costs) > 0) {
+    const label = compact
+      ? `${fmt(cashToClose.buyer_closing_costs)} (${cashToClose.buyer_closing_cost_percent}%)`
+      : `${fmt(cashToClose.buyer_closing_costs)} closing (${cashToClose.buyer_closing_cost_percent}%)`;
+    parts.push(label);
+  }
+  if (Number(cashToClose.upfront_loan_fee) > 0) {
+    parts.push(`${fmt(cashToClose.upfront_loan_fee)} VA fee`);
+  }
+  if (parts.length === 0) {
+    return "$0 down \u00b7 0% closing costs";
+  }
+  return parts.join(" + ");
+}
+
 function vaFeeSummary(va) {
   if (va.mode === "exempt") {
     return "VA funding fee: $0 (exempt)";
@@ -134,6 +158,9 @@ export function createSummaryController({
   const heroSubRow = document.getElementById("heroSubRow");
   const paymentDeltaBadge = document.getElementById("paymentDeltaBadge");
   const handoffPriceBtn = document.getElementById("handoffPriceBtn");
+  const cashToCloseSummary = document.getElementById("cashToCloseSummary");
+  const cashToCloseTotalEl = document.getElementById("cashToCloseTotal");
+  const cashToCloseSubEl = document.getElementById("cashToCloseSub");
   const homeSaleSummary = document.getElementById("homeSaleSummary");
   const saleNetProceedsEl = document.getElementById("saleNetProceeds");
   const saleNetProceedsSubEl = document.getElementById("saleNetProceedsSub");
@@ -280,9 +307,17 @@ export function createSummaryController({
     if (!hs) {
       paymentDeltaBadge.classList.add("hidden");
       homeSaleSummary.classList.add("hidden");
+      cashToCloseSummary.classList.remove("hidden");
+      const ctc = state.cash_to_close || { total: 0 };
+      setMetricText(cashToCloseTotalEl, formatCurrency(ctc.total), animate);
+      cashToCloseSubEl.textContent = formatCashToCloseSub(ctc, state.home_price, {
+        compact: false,
+      });
       heroSubRow.classList.toggle("hidden", !showHandoff);
       return;
     }
+
+    cashToCloseSummary.classList.add("hidden");
 
     const showDelta =
       hs.monthly_payment_delta !== null && hs.current_monthly_payment !== null;
@@ -315,12 +350,17 @@ export function createSummaryController({
     }
     saleNetProceedsSubEl.textContent = proceedsSub;
 
+    const ctc = state.cash_to_close || {
+      down_payment: hs.down_payment_applied,
+      buyer_closing_cost_percent: hs.buyer_closing_cost_percent,
+      buyer_closing_costs: hs.buyer_closing_costs,
+      upfront_loan_fee: 0,
+      total: hs.total_cash_to_close,
+    };
     setMetricText(saleCashToCloseEl, formatCurrency(hs.total_cash_to_close), animate);
-    saleCashToCloseSubEl.textContent =
-      `${formatCompactCurrency(hs.down_payment_applied)} down + ${formatCompactCurrency(hs.buyer_closing_costs)} (${hs.buyer_closing_cost_percent}%)`;
-    if (state.va?.mode === "upfront") {
-      saleCashToCloseSubEl.textContent += ` + ${formatCurrencyWithCents(state.va.amount)} VA fee`;
-    }
+    saleCashToCloseSubEl.textContent = formatCashToCloseSub(ctc, state.home_price, {
+      compact: true,
+    });
 
     saleCashOutcomeEl.classList.remove("metric-positive", "metric-danger", "metric-warn");
     if (hs.cash_shortfall > 0) {
@@ -544,6 +584,9 @@ export function createSummaryController({
     heroSubRow.classList.add("hidden");
     paymentDeltaBadge.classList.add("hidden");
     handoffPriceBtn.classList.add("hidden");
+    cashToCloseSummary.classList.remove("hidden");
+    cashToCloseTotalEl.textContent = "$0";
+    cashToCloseSubEl.textContent = "Down payment + buyer closing costs";
     homeSaleSummary.classList.add("hidden");
     fhaSummary.classList.add("hidden");
     vaSummary.classList.add("hidden");

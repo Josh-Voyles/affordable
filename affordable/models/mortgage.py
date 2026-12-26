@@ -9,6 +9,7 @@ from typing import NotRequired, TypedDict
 from models import fha, va
 
 RECOMMENDED_DOWN_PAYMENT_PERCENT = 20
+DEFAULT_BUYER_CLOSING_COST_PERCENT = 3.0
 _ROUNDING_TIE_ORDER: tuple[str, ...] = (
     "principal_and_interest",
     "property_tax",
@@ -56,6 +57,45 @@ class DownPaymentUnit(str, Enum):
         return self.value
 
 
+class AnnualCostUnit(str, Enum):
+    PERCENT = "percent"
+    DOLLARS = "dollars"
+
+    def __str__(self) -> str:
+        return self.value
+
+
+class CashToCloseDict(TypedDict):
+    down_payment: int
+    buyer_closing_cost_percent: float
+    buyer_closing_costs: int
+    upfront_loan_fee: int
+    total: int
+
+
+@dataclass(frozen=True)
+class CashToClose:
+    """Whole-dollar upfront cash required at closing."""
+
+    down_payment: int = 0
+    buyer_closing_cost_percent: float = 0.0
+    buyer_closing_costs: int = 0
+    upfront_loan_fee: int = 0
+
+    @property
+    def total(self) -> int:
+        return self.down_payment + self.buyer_closing_costs + self.upfront_loan_fee
+
+    def to_dict(self) -> CashToCloseDict:
+        return {
+            "down_payment": self.down_payment,
+            "buyer_closing_cost_percent": self.buyer_closing_cost_percent,
+            "buyer_closing_costs": self.buyer_closing_costs,
+            "upfront_loan_fee": self.upfront_loan_fee,
+            "total": self.total,
+        }
+
+
 class LoanType(str, Enum):
     CONVENTIONAL = "conventional"
     VA = "va"
@@ -82,6 +122,9 @@ class LoanAssumptions:
     loan_type: LoanType = LoanType.CONVENTIONAL
     va_fee_mode: va.VaFeeMode = va.VaFeeMode.FINANCED
     va_use: va.VaUse = va.VaUse.FIRST
+    property_tax_unit: AnnualCostUnit = AnnualCostUnit.PERCENT
+    house_insurance_unit: AnnualCostUnit = AnnualCostUnit.PERCENT
+    buyer_closing_cost_percent: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -206,15 +249,40 @@ def _validate_loan_term(loan_term: float) -> float:
     return clean_term
 
 
+def _validate_enum_fields(assumptions: LoanAssumptions) -> None:
+    checks: tuple[tuple[object, type[Enum], str], ...] = (
+        (assumptions.down_payment_unit, DownPaymentUnit, "down_payment_unit"),
+        (assumptions.loan_type, LoanType, "loan_type"),
+        (assumptions.va_fee_mode, va.VaFeeMode, "va_fee_mode"),
+        (assumptions.va_use, va.VaUse, "va_use"),
+        (assumptions.property_tax_unit, AnnualCostUnit, "property_tax_unit"),
+        (assumptions.house_insurance_unit, AnnualCostUnit, "house_insurance_unit"),
+    )
+    for value, enum_cls, field_name in checks:
+        if not isinstance(value, enum_cls):
+            raise ValueError(f"{field_name} must be a {enum_cls.__name__}")
+
+
+def _validate_buyer_closing_cost_percent(value: float) -> float:
+    clean_percent = validate_non_negative(value, "buyer_closing_cost_percent")
+    if clean_percent >= 100.0:
+        raise ValueError("Buyer Closing Costs percentage must be less than 100.")
+    return clean_percent
+
+
+def _validate_fha_assumptions(
+    loan_term: float,
+    down_payment: float,
+    down_payment_unit: DownPaymentUnit,
+) -> None:
+    if not 1 <= loan_term * 12 <= 360:
+        raise ValueError("FHA loan terms must be between 1 month and 30 years.")
+    if down_payment_unit is DownPaymentUnit.PERCENT and down_payment < fha.MIN_DOWN_PERCENT:
+        raise ValueError("Enter at least 3.5% down for an FHA loan.")
+
+
 def normalize_assumptions(assumptions: LoanAssumptions) -> LoanAssumptions:
-    if not isinstance(assumptions.down_payment_unit, DownPaymentUnit):
-        raise ValueError("down_payment_unit must be a DownPaymentUnit")
-    if not isinstance(assumptions.loan_type, LoanType):
-        raise ValueError("loan_type must be a LoanType")
-    if not isinstance(assumptions.va_fee_mode, va.VaFeeMode):
-        raise ValueError("va_fee_mode must be a VaFeeMode")
-    if not isinstance(assumptions.va_use, va.VaUse):
-        raise ValueError("va_use must be a VaUse")
+    _validate_enum_fields(assumptions)
     down_payment = validate_non_negative(assumptions.down_payment, "down_payment")
     if (
         assumptions.down_payment_unit is DownPaymentUnit.PERCENT
@@ -224,19 +292,16 @@ def normalize_assumptions(assumptions: LoanAssumptions) -> LoanAssumptions:
     interest_rate = validate_non_negative(assumptions.interest_rate, "interest_rate")
     loan_term = _validate_loan_term(assumptions.loan_term)
     if assumptions.loan_type is LoanType.FHA:
-        if not 1 <= loan_term * 12 <= 360:
-            raise ValueError("FHA loan terms must be between 1 month and 30 years.")
-        if (
-            assumptions.down_payment_unit is DownPaymentUnit.PERCENT
-            and down_payment < fha.MIN_DOWN_PERCENT
-        ):
-            raise ValueError("Enter at least 3.5% down for an FHA loan.")
+        _validate_fha_assumptions(loan_term, down_payment, assumptions.down_payment_unit)
     hoa_monthly = validate_non_negative(assumptions.hoa_monthly, "hoa_monthly")
     property_tax = validate_non_negative(assumptions.property_tax, "property_tax")
     house_insurance = validate_non_negative(
         assumptions.house_insurance, "house_insurance"
     )
     pmi = validate_non_negative(assumptions.pmi, "pmi")
+    buyer_closing_cost_percent = _validate_buyer_closing_cost_percent(
+        assumptions.buyer_closing_cost_percent
+    )
     effective_pmi = pmi if assumptions.loan_type.allows_pmi else 0.0
     return LoanAssumptions(
         down_payment=down_payment,
@@ -250,6 +315,9 @@ def normalize_assumptions(assumptions: LoanAssumptions) -> LoanAssumptions:
         loan_type=assumptions.loan_type,
         va_fee_mode=assumptions.va_fee_mode,
         va_use=assumptions.va_use,
+        property_tax_unit=assumptions.property_tax_unit,
+        house_insurance_unit=assumptions.house_insurance_unit,
+        buyer_closing_cost_percent=buyer_closing_cost_percent,
     )
 
 
@@ -301,6 +369,87 @@ def va_fee_for_price(price: float, clean: LoanAssumptions) -> va.FundingFee:
     )
 
 
+def _annual_cost_monthly(
+    amount: float,
+    unit: AnnualCostUnit,
+    price: float,
+) -> float:
+    if unit is AnnualCostUnit.DOLLARS:
+        return amount / 12.0
+    return price * amount / 1200.0
+
+
+def fixed_monthly_costs(clean: LoanAssumptions) -> float:
+    try:
+        total = math.fsum(
+            (
+                clean.hoa_monthly,
+                clean.property_tax / 12.0
+                if clean.property_tax_unit is AnnualCostUnit.DOLLARS
+                else 0.0,
+                clean.house_insurance / 12.0
+                if clean.house_insurance_unit is AnnualCostUnit.DOLLARS
+                else 0.0,
+            )
+        )
+    except OverflowError as exc:
+        raise ValueError("Inputs produce a non-finite monthly payment") from exc
+    if not math.isfinite(total):
+        raise ValueError("Inputs produce a non-finite monthly payment")
+    return total
+
+
+def non_loan_monthly_rate(clean: LoanAssumptions) -> float:
+    tax_rate = (
+        0.0
+        if clean.property_tax_unit is AnnualCostUnit.DOLLARS
+        else clean.property_tax / 1200.0
+    )
+    ins_rate = (
+        0.0
+        if clean.house_insurance_unit is AnnualCostUnit.DOLLARS
+        else clean.house_insurance / 1200.0
+    )
+    return tax_rate + ins_rate
+
+
+def calculate_buyer_closing_costs(
+    home_price: float,
+    buyer_closing_cost_percent: float,
+) -> int:
+    """Compute whole-dollar buyer closing costs from purchase price and percent."""
+    price = validate_non_negative(home_price, "home_price")
+    percent = _validate_buyer_closing_cost_percent(buyer_closing_cost_percent)
+    if price == 0.0 or percent == 0.0:
+        return 0
+    raw = price * percent / 100.0
+    if not math.isfinite(raw):
+        raise ValueError("Inputs produce non-finite buyer closing costs")
+    return round(raw)
+
+
+def calculate_cash_to_close(
+    result: MortgageResult,
+    assumptions: LoanAssumptions,
+) -> CashToClose:
+    """Compute whole-dollar estimated upfront cash needed at closing."""
+    percent = _validate_buyer_closing_cost_percent(assumptions.buyer_closing_cost_percent)
+    if result.home_price <= 0:
+        return CashToClose(buyer_closing_cost_percent=percent)
+    closing_costs = calculate_buyer_closing_costs(result.home_price, percent)
+    upfront_loan_fee = (
+        round(result.va.down_payment_plus_upfront_fee) - result.down_payment_amount
+        if result.va and result.va.mode is va.VaFeeMode.UPFRONT
+        else 0
+    )
+    return CashToClose(
+        down_payment=result.down_payment_amount,
+        buyer_closing_cost_percent=percent,
+        buyer_closing_costs=closing_costs,
+        upfront_loan_fee=upfront_loan_fee,
+    )
+
+
 def _monthly_costs(
     price: float,
     clean: LoanAssumptions,
@@ -324,8 +473,12 @@ def _monthly_costs(
         principal = upfront.principal
         monthly_mip = upfront.first_year_monthly_mip
 
-    property_tax = price * clean.property_tax / 1200.0
-    house_insurance = price * clean.house_insurance / 1200.0
+    property_tax = _annual_cost_monthly(
+        clean.property_tax, clean.property_tax_unit, price
+    )
+    house_insurance = _annual_cost_monthly(
+        clean.house_insurance, clean.house_insurance_unit, price
+    )
 
     breakdown = MonthlyBreakdown(
         principal_and_interest=principal * factor,
@@ -335,7 +488,11 @@ def _monthly_costs(
         pmi=principal * clean.pmi / 1200.0,
         fha_mip=monthly_mip,
     )
-    if not math.isfinite(breakdown.total):
+    try:
+        total = breakdown.total
+    except OverflowError as exc:
+        raise ValueError("Inputs produce a non-finite monthly payment") from exc
+    if not math.isfinite(total):
         raise ValueError("Inputs produce a non-finite monthly payment")
     return principal, upfront, breakdown
 
@@ -567,7 +724,7 @@ def _max_home_price_percent(
         if financed_fraction == 0.0:
             raise ValueError(
                 "Cannot determine a maximum home price with a 100% down payment "
-                "when property tax and homeowner's insurance are both 0%."
+                "when neither property tax nor homeowner's insurance scales with home price."
             )
         raise ValueError("Inputs produce a non-finite home price")
     if net_budget == 0.0:
@@ -584,37 +741,43 @@ def _max_home_price_percent(
     )
 
 
+def _fha_price_fits(
+    price: int,
+    budget: float,
+    assumptions_at: Callable[[int], LoanAssumptions],
+) -> bool:
+    clean = assumptions_at(price)
+    if (
+        clean.down_payment_unit is DownPaymentUnit.DOLLARS
+        and not fha.has_minimum_down(price, clean.down_payment)
+    ):
+        return False
+    return calculate_monthly_breakdown_unchecked(price, clean).total <= budget
+
+
 def max_fha_price(budget: float, assumptions_at: Callable[[int], LoanAssumptions]) -> int:
     initial = assumptions_at(0)
     if initial.down_payment == 0:
         raise ValueError(
             "No cash available for the 3.5% FHA down payment. Enter a down payment or add cash."
         )
-    if budget <= initial.hoa_monthly and initial.down_payment_unit is DownPaymentUnit.PERCENT:
+    if (
+        budget <= fixed_monthly_costs(initial)
+        and initial.down_payment_unit is DownPaymentUnit.PERCENT
+    ):
         return 0
 
-    def fits(price: int) -> bool:
-        clean = assumptions_at(price)
-        if (
-            clean.down_payment_unit is DownPaymentUnit.DOLLARS
-            and not fha.has_minimum_down(price, clean.down_payment)
-        ):
-            return False
-        return calculate_monthly_breakdown_unchecked(price, clean).total <= budget
-
-    # At $100 intervals all HUD LTV thresholds are whole dollars. Between them,
-    # flooring the base loan can briefly move a higher price into a cheaper tier.
     low, high = 0, fha.MAX_EXACT_PRICE // 100
     while high - low > 1:
         mid = (low + high) // 2
-        if fits(mid * 100):
+        if _fha_price_fits(mid * 100, budget, assumptions_at):
             low = mid
         else:
             high = mid
-    if high == fha.MAX_EXACT_PRICE // 100 and fits(high * 100):
+    if high == fha.MAX_EXACT_PRICE // 100 and _fha_price_fits(high * 100, budget, assumptions_at):
         raise ValueError("FHA home price exceeds the whole-dollar calculation range.")
     for price in range(high * 100 - 1, low * 100, -1):
-        if fits(price):
+        if _fha_price_fits(price, budget, assumptions_at):
             return price
     return low * 100
 
@@ -643,11 +806,11 @@ def calculate_max_home_price_unchecked(
             return max_va_price(
                 budget, lambda price: calculate_monthly_breakdown_unchecked(price, clean).total
             )
-    net_budget = budget - clean.hoa_monthly
+    net_budget = budget - fixed_monthly_costs(clean)
     if net_budget < 0.0:
         return 0
 
-    non_loan_rate = clean.property_tax / 1200.0 + clean.house_insurance / 1200.0
+    non_loan_rate = non_loan_monthly_rate(clean)
     if clean.down_payment_unit is DownPaymentUnit.PERCENT:
         return _max_home_price_percent(budget, net_budget, non_loan_rate, clean)
 

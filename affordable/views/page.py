@@ -121,6 +121,14 @@ def _build_template_context(
             "dollars": _format_default(defaults.down_payment),
             "percent": _format_default(defaults.down_payment_percent),
         },
+        "property_tax_placeholders": {
+            "percent": _format_default(defaults.property_tax),
+            "dollars": _format_default(defaults.property_tax_dollars),
+        },
+        "house_insurance_placeholders": {
+            "percent": _format_default(defaults.house_insurance),
+            "dollars": _format_default(defaults.house_insurance_dollars),
+        },
     }
     return {
         "escaped_title": html.escape(APP_TITLE),

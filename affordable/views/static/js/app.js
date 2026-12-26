@@ -10,6 +10,8 @@ const DEFAULT_LOAN_TERM = BOOTSTRAP.default_loan_term;
 const DEFAULT_PMI_PLACEHOLDER = BOOTSTRAP.default_pmi_placeholder;
 const DEFAULT_PMI_WARNING = BOOTSTRAP.default_pmi_warning;
 const DOWN_PAYMENT_PLACEHOLDERS = BOOTSTRAP.down_payment_placeholders;
+const PROPERTY_TAX_PLACEHOLDERS = BOOTSTRAP.property_tax_placeholders;
+const HOUSE_INSURANCE_PLACEHOLDERS = BOOTSTRAP.house_insurance_placeholders;
 
 const calculatorPage = document.getElementById("calculatorPage");
 const guidePage = document.getElementById("guidePage");
@@ -65,6 +67,8 @@ const formController = createFormController({
   defaultLoanTerm: DEFAULT_LOAN_TERM,
   defaultPmiPlaceholder: DEFAULT_PMI_PLACEHOLDER,
   downPaymentPlaceholders: DOWN_PAYMENT_PLACEHOLDERS,
+  propertyTaxPlaceholders: PROPERTY_TAX_PLACEHOLDERS,
+  houseInsurancePlaceholders: HOUSE_INSURANCE_PLACEHOLDERS,
   onChange: ({ mode, loanOptionsChanged, statusMessage } = {}) => {
     formController.showError("");
     if (mode || loanOptionsChanged) {
