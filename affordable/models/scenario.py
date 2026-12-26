@@ -21,6 +21,7 @@ from models.mortgage import (
     normalize_assumptions,
     validate_non_negative,
 )
+from models.pmi import PmiGuidance, estimate_pmi_guidance
 from models.sell_and_buy import (
     HomeSaleAssumptions,
     HomeSaleSummary,
@@ -40,6 +41,22 @@ class MortgageScenario:
     amortization: AmortizationSchedule | None = None
     home_sale: HomeSaleSummary | None = None
     cash_to_close: CashToClose = field(default_factory=CashToClose)
+    pmi_guidance: PmiGuidance | None = None
+
+
+def _resolve_pmi_guidance(
+    assumptions: LoanAssumptions,
+    down_payment_percent: int | float | None,
+    mortgage: MortgageResult,
+) -> PmiGuidance | None:
+    if (
+        assumptions.loan_type.allows_pmi
+        and mortgage.home_price > 0
+        and mortgage.total_loan_principal > 0
+        and down_payment_percent is not None
+    ):
+        return estimate_pmi_guidance(down_payment_percent, assumptions.loan_term)
+    return None
 
 
 def _evaluate_buy_only(
@@ -107,4 +124,7 @@ def evaluate_scenario(
         amortization=amortization,
         home_sale=home_sale_summary,
         cash_to_close=calculate_cash_to_close(mortgage, effective_assumptions),
+        pmi_guidance=_resolve_pmi_guidance(
+            effective_assumptions, down_payment_percent, mortgage
+        ),
     )

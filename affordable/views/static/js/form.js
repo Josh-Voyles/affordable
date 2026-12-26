@@ -1,6 +1,7 @@
 import {
   VALID_PARTIAL_NUMBER,
   bindRadioGroup,
+  formatPmiRate,
   sanitizeNumericDraft,
   setStatusSlot,
 } from "./utils.js";
@@ -63,6 +64,8 @@ export function createFormController({
   const pmiControl = document.getElementById("pmiControl");
   const pmiInput = document.getElementById("pmi");
   const pmiUnit = document.getElementById("pmiUnit");
+  const pmiHint = document.getElementById("pmiHint");
+  const defaultPmiHint = pmiHint.textContent;
   const affordabilityRow = [
     document.getElementById("monthlyPaymentField"),
     document.getElementById("monthlyPaymentLabel"),
@@ -376,6 +379,59 @@ export function createFormController({
     pmiControl.classList.toggle("field-control-disabled", disablePmi);
     pmiLabel.classList.toggle("field-disabled", disablePmi);
     pmiUnit.classList.toggle("field-disabled", disablePmi);
+    pmiHint.classList.toggle("hidden", disablePmi);
+    if (disablePmi) {
+      pmiInput.removeAttribute("aria-describedby");
+    } else {
+      pmiInput.setAttribute("aria-describedby", pmiHint.id);
+    }
+  }
+
+  function updatePmiHint(state) {
+    if (activeLoanType !== "conventional") {
+      return;
+    }
+    if (!state || Number(state.home_price) <= 0) {
+      pmiHint.textContent = defaultPmiHint;
+      return;
+    }
+    if (state.pmi_guidance) {
+      const guidance = state.pmi_guidance;
+      const suggested = formatPmiRate(guidance.suggested_rate);
+      const low = formatPmiRate(guidance.range_low);
+      const high = formatPmiRate(guidance.range_high);
+      pmiHint.textContent = guidance.below_min_down
+        ? `3%+ down; ~${suggested}% (${low}%\u2013${high}%)`
+        : `Est. ${suggested}% (${low}%\u2013${high}%)`;
+      return;
+    }
+    if (Number(state.total_principal || 0) <= 0) {
+      pmiHint.textContent = "Not needed without a loan";
+      return;
+    }
+    if (state.amortization?.pmi_dropoff?.request_80_month > 0) {
+      pmiHint.textContent = "Drops at 80% LTV";
+      return;
+    }
+    if (
+      Number(state.monthly_breakdown?.pmi || 0) > 0 ||
+      Number(pmiInput.value || 0) > 0
+    ) {
+      pmiHint.textContent = "Typically 0% at 20%+ down";
+      return;
+    }
+    pmiHint.textContent = "Not needed at 20%+ down";
+  }
+
+  function setPmiInput(rateText) {
+    const text = String(rateText);
+    pmiInput.value = text;
+    pmiInput.dataset.lastValid = text;
+    conventionalPmiDraft = text;
+  }
+
+  function focusPmi() {
+    pmiInput.focus();
   }
 
   function syncLoanTypeUi(loanType) {
@@ -388,6 +444,9 @@ export function createFormController({
     applyLoanTypeUi(loanType);
     pmiInput.value = pmiInput.disabled ? "" : conventionalPmiDraft;
     pmiInput.dataset.lastValid = pmiInput.value;
+    if (loanType === "conventional") {
+      pmiHint.textContent = defaultPmiHint;
+    }
     const useFhaDefault = loanType === "fha" && !downPaymentInput.disabled &&
       !downPaymentInput.value && !downPaymentDrafts.percent;
     applyDownPaymentUnitUi(useFhaDefault ? "percent" : activeDownPaymentUnit);
@@ -443,10 +502,11 @@ export function createFormController({
     }
   }
 
-  function setHomePriceInput(value) {
+  function setPrimaryInput(mode, value) {
+    const input = mode === "payment" ? homePriceInput : monthlyPaymentInput;
     const text = String(value);
-    homePriceInput.value = text;
-    homePriceInput.dataset.lastValid = text;
+    input.value = text;
+    input.dataset.lastValid = text;
   }
 
   function buildFormPayload() {
@@ -491,6 +551,9 @@ export function createFormController({
     propertyTaxUnit.reset();
     houseInsuranceUnit.reset();
     applyLoanTypeUi(activeLoanType);
+    if (activeLoanType === "conventional") {
+      pmiHint.textContent = defaultPmiHint;
+    }
     applyLoanTermUi(defaultLoanTerm);
     applySellingHomeUi(isSellingHome);
     onReset({ activeMode, isSellingHome });
@@ -588,7 +651,10 @@ export function createFormController({
     setUseSaleProceeds,
     syncLoanTypeUi,
     focusLoanType,
-    setHomePriceInput,
+    setPmiInput,
+    focusPmi,
+    updatePmiHint,
+    setPrimaryInput,
     buildFormPayload,
     bindEvents,
   };

@@ -305,9 +305,11 @@
                        for="pmi">Private Mortgage Insurance</label>
                 <div id="pmiControl" class="field-control">
                   <input id="pmi" name="pmi" type="text" inputmode="decimal"
-                         maxlength="6" placeholder="{{pmi_placeholder}}" autocomplete="off">
+                         maxlength="6" placeholder="{{pmi_placeholder}}"
+                         aria-describedby="pmiHint" autocomplete="off">
                   <span id="pmiUnit" class="field-unit">%</span>
                 </div>
+                <span id="pmiHint" class="status-note">Typical: 0.2%&#8211;1.4% (&lt;20% down)</span>
               </div>
 
               <div class="field field-full">
@@ -463,6 +465,8 @@
                   </div>
                 </div>
                 <div class="notice-actions">
+                  <button id="pmiNoticeApplyBtn" type="button"
+                          class="btn btn-secondary btn-sm btn-warn hidden">Use PMI</button>
                   <button id="pmiNoticeUseVaBtn" type="button"
                           class="btn btn-secondary btn-sm btn-warn">Use VA Loan</button>
                   <button id="pmiNoticeDismissBtn" type="button" class="btn-icon"
@@ -494,6 +498,8 @@
                 <div id="saleNoticeActions" class="notice-actions hidden">
                   <button id="saleNoticeUseProceedsBtn" type="button"
                           class="btn btn-secondary btn-sm btn-warn hidden">Use Sale Proceeds</button>
+                  <button id="saleNoticeApplyPmiBtn" type="button"
+                          class="btn btn-secondary btn-sm btn-warn hidden">Use PMI</button>
                   <button id="saleNoticeUseVaBtn" type="button"
                           class="btn btn-secondary btn-sm btn-warn hidden">Use VA Loan</button>
                 </div>

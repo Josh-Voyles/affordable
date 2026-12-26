@@ -14,7 +14,7 @@ Affordable runs in your browser with a local Python server. Choose a mode, enter
 
 - **Calculator**: Open the mortgage calculator.
 - **Guide**: Open this user guide.
-- **Find Home Price / Find Monthly Payment**: Switch between reverse affordability mode and standard monthly payment mode while keeping shared loan inputs, your current home sale inputs, your selected loan type, and your selected unit toggles. When **Find Home Price** produces a price, use the inline **Test ... in Monthly Payment** link to evaluate that exact price directly in payment mode.
+- **Find Home Price / Find Monthly Payment**: Switch between reverse affordability mode and standard monthly payment mode while keeping shared loan inputs, your current home sale inputs, your selected loan type, and your selected unit toggles. After an estimate appears, use the inline **Open ... in Find Monthly Payment** or **Open ... in Find Home Price** link to carry that price or monthly payment directly into the other mode.
 - **Selling a current home? toggle**: Reveal optional current-home sale fields (sale price, mortgage payoff, selling costs, current monthly payment, cash to keep in reserve, and additional cash). Turning it off preserves your entered sale values if you turn it back on.
 - **Use proceeds checkbox** (when selling a home): Automatically rolls available net sale proceeds (after selling costs, buyer closing costs, and any cash reserve) into your down payment. Uncheck it to enter a fixed `$` or `%` down payment target (such as `20%`) and see the exact cash left over or shortfall.
 - **Loan Type**: Choose **Conventional**, **VA**, or **FHA**. Only conventional loans use the private mortgage insurance (PMI) field. Affordable restores your PMI entry when you switch back.
@@ -130,7 +130,14 @@ Mortgage calculators produce planning estimates, not exact lender quotes. Proper
 
 ### What is Private Mortgage Insurance (PMI)?
 
-Lenders often require PMI on conventional loans when a buyer puts down less than 20 percent (loan-to-value ratio above 80 percent). National averages typically range from 0.19% to 2.25% of the loan amount per year, depending on loan size and credit score. Once your loan-to-value ratio drops below 80 percent, you can usually request PMI removal. VA loans do not require PMI, so selecting **VA** disables PMI and suppresses the inline PMI notice.
+Lenders typically require PMI on conventional loans when a buyer puts down less than 20 percent (loan-to-value ratio above 80 percent). Annual PMI rates depend on your down payment (LTV), credit score, and loan term (`30-year` vs. `15-year`). Typical annual rates (~740 credit midpoint; 680–760+ credit range) are:
+
+- **15% to below 20% down**: about `0.20%` on a 30-year loan (`0.19%`–`0.32%` for 680–760+ credit), or `0.19%` on a 15-year loan (`0.17%`–`0.27%`).
+- **10% to below 15% down**: about `0.41%` on a 30-year loan (`0.30%`–`0.73%`), or `0.27%` on a 15-year loan (`0.22%`–`0.46%`).
+- **5% to below 10% down**: about `0.59%` on a 30-year loan (`0.41%`–`1.08%`), or `0.42%` on a 15-year loan (`0.30%`–`0.75%`).
+- **3% to below 5% down**: about `0.75%` on a 30-year loan (`0.55%`–`1.40%`), or `0.53%` on a 15-year loan (`0.40%`–`1.01%`).
+
+Standard conventional loans generally require at least 3% down, and credit scores below 680 can exceed these ranges (up to roughly `2.35%` at 3% down, where an **FHA** loan may compare favorably). Selecting **Calculate** with `0%` PMI below 20% down shows the matching rate guidance with a one-click **Use X.XX% PMI** action in the summary notice. Once your loan-to-value ratio drops to 80 percent, you can usually request PMI removal. VA loans do not require PMI, so selecting **VA** disables PMI and suppresses the inline PMI notice.
 
 ### How does Affordable estimate an FHA purchase?
 

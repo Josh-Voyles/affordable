@@ -40,6 +40,15 @@ from models.mortgage import (
     loan_payment_factor,
     round_monthly_breakdown,
 )
+from models.pmi import (
+    MIN_CONVENTIONAL_DOWN_PERCENT,
+    PMI_THRESHOLD_DOWN_PERCENT,
+    PmiDownPaymentTier,
+    PmiGuidance,
+    PmiGuidanceDict,
+    PmiTermBucket,
+    estimate_pmi_guidance,
+)
 from models.scenario import MortgageScenario, evaluate_scenario
 from models.sell_and_buy import (
     DEFAULT_SELLING_COST_PERCENT,
@@ -74,13 +83,19 @@ __all__ = [
     "HomeSaleSummaryDict",
     "LoanAssumptions",
     "LoanType",
+    "MIN_CONVENTIONAL_DOWN_PERCENT",
     "MonthlyBreakdown",
     "MonthlyBreakdownShares",
     "MonthlyBreakdownSharesDict",
     "MortgageResult",
     "MortgageScenario",
+    "PMI_THRESHOLD_DOWN_PERCENT",
+    "PmiDownPaymentTier",
     "PmiDropoff",
     "PmiDropoffDict",
+    "PmiGuidance",
+    "PmiGuidanceDict",
+    "PmiTermBucket",
     "RECOMMENDED_DOWN_PAYMENT_PERCENT",
     "RoundedMonthlyBreakdown",
     "RoundedMonthlyBreakdownDict",
@@ -96,6 +111,7 @@ __all__ = [
     "calculate_monthly_payment",
     "calculate_sell_and_buy_affordability",
     "calculate_sell_and_buy_payment",
+    "estimate_pmi_guidance",
     "evaluate_scenario",
     "is_pmi_warning_applicable",
     "loan_payment_factor",

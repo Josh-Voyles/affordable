@@ -470,6 +470,9 @@
     #pmiUnit {
       min-width: 64px;
     }
+    #pmiHint {
+      font-size: 0.75rem;
+    }
     .seg-control-attached {
       width: 72px;
       height: 100%;
@@ -1038,9 +1041,11 @@
     }
     .notice-actions {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 6px;
       flex-shrink: 0;
+      max-width: 100%;
       margin-left: auto;
     }
     .summary-footer-slot {

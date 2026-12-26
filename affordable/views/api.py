@@ -23,6 +23,7 @@ from models.mortgage import (
     RoundedMonthlyBreakdown,
     RoundedMonthlyBreakdownDict,
 )
+from models.pmi import PmiGuidance, PmiGuidanceDict
 from models.scenario import evaluate_scenario
 from models.sell_and_buy import (
     DEFAULT_SELLING_COST_PERCENT,
@@ -59,6 +60,7 @@ class CalculationPayloadDict(TypedDict):
     down_payment_percent: int | float | None
     down_payment_label: str
     pmi_warning: str | None
+    pmi_guidance: PmiGuidanceDict | None
     down_payment_unit: str
     down_payment_amount: int
     loan_type: str
@@ -115,6 +117,7 @@ class CalculationPayload:
     home_sale: HomeSaleSummary | None = None
     fha: FhaInsurance | None = None
     va: FundingFee | None = None
+    pmi_guidance: PmiGuidance | None = None
 
     @property
     def down_payment_label(self) -> str:
@@ -142,6 +145,7 @@ class CalculationPayload:
             "down_payment_percent": self.down_payment_percent,
             "down_payment_label": self.down_payment_label,
             "pmi_warning": self.pmi_warning,
+            "pmi_guidance": self.pmi_guidance.to_dict() if self.pmi_guidance else None,
             "down_payment_unit": self.down_payment_unit.value,
             "down_payment_amount": self.down_payment_amount,
             "loan_type": self.loan_type.value,
@@ -509,4 +513,5 @@ def calculate_payload(
         home_sale=scenario.home_sale,
         fha=mortgage.fha,
         va=mortgage.va,
+        pmi_guidance=scenario.pmi_guidance,
     )
